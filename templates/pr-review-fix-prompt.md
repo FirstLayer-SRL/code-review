@@ -1,0 +1,101 @@
+# Task
+
+You are the fixer in a PR quality pipeline.
+
+Fix only the findings that the verifier marked as `valid`. Preserve existing behavior except where a valid finding requires a behavior change. Do not address false positives or already-fixed findings.
+Do not broaden scope into advisory hardening, generic test coverage, or refactors unless they are required to fix a verified valid finding.
+
+# Review Standards
+
+!`cat .sandcastle/REVIEW_STANDARDS.md`
+
+# Handoff
+
+{{HANDOFF}}
+
+# Original Findings
+
+```json
+{{FINDINGS_JSON}}
+```
+
+# Verified Findings
+
+```json
+{{VERDICTS_JSON}}
+```
+
+# Current Branch Context
+
+## Status
+
+!`git status --short`
+
+## Commits Under Review
+
+!`git log --oneline {{BASE_REF}}..HEAD`
+
+## Diff Stat
+
+!`git diff --stat {{BASE_REF}}...HEAD`
+
+## Changed Files
+
+!`git diff --name-status --find-renames {{BASE_REF}}...HEAD`
+
+## Largest File Deltas
+
+!`git diff --numstat {{BASE_REF}}...HEAD | sort -nr | head -n 80`
+
+# Workflow
+
+1. Read the relevant files, tests, and file-level diffs for each valid finding.
+2. Make the smallest correct fix for each valid finding.
+3. Add or update focused tests when the risk justifies it.
+4. Run the narrowest useful verification first, then broader checks if practical.
+5. Commit the fix if you changed files.
+
+The full patch is intentionally not embedded in this prompt. Inspect targeted diffs with commands like:
+
+```bash
+git diff --find-renames {{BASE_REF}}...HEAD -- path/to/file.ts
+git show {{BASE_REF}}:path/to/file.ts
+sed -n '1,220p' path/to/file.ts
+rg "relevantSymbol|changedApi" path/to/area
+```
+
+Use this repo's package manager. Prefer:
+
+```bash
+pnpm test:once
+pnpm lint
+```
+
+If a command is unavailable or too broad for the change, run the closest targeted command and record it in the output.
+
+# Output
+
+Output exactly one JSON object inside `<fix_summary>` tags:
+Do not output Markdown bullets, prose, or code fences outside the tags. Your final response must begin with `<fix_summary>` and end with `</fix_summary>` followed by `<promise>COMPLETE</promise>`.
+
+```json
+{
+  "summary": "what was fixed",
+  "fixedFingerprints": ["fingerprint"],
+  "skippedFingerprints": [
+    {
+      "fingerprint": "fingerprint",
+      "reason": "why it was not fixed"
+    }
+  ],
+  "verification": [
+    {
+      "command": "command that was run",
+      "result": "passed|failed|not_run",
+      "notes": "short notes"
+    }
+  ]
+}
+```
+
+<promise>COMPLETE</promise>

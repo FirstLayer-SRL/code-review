@@ -1,0 +1,5 @@
+.env
+logs/
+worktrees/
+pnpm-store-linux/
+sandbox-git/
