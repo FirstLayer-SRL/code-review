@@ -1,0 +1,94 @@
+import * as path from "node:path";
+
+import { buildReviewPromptPath, type ReviewConfig } from "./config.mjs";
+
+export type DoctorStatus = "ok" | "warn" | "fail";
+
+export type DoctorCheck = {
+  name: string;
+  status: DoctorStatus;
+  message: string;
+};
+
+export type DoctorProbes = {
+  git: boolean;
+  docker: boolean;
+  dockerImage: boolean;
+  gh: boolean;
+  codexAuth: boolean;
+};
+
+const REQUIRED_PROMPT_FILES = [
+  "pr-review-findings-prompt.md",
+  "pr-review-verify-prompt.md",
+  "pr-review-fix-prompt.md",
+  "pr-review-rereview-prompt.md",
+] as const;
+
+const stripLeadingDotSlash = (value: string) => value.replace(/^\.\//, "");
+
+export const getRequiredReviewFiles = (config: Pick<ReviewConfig, "promptDir" | "dockerfilePath">) =>
+  [
+    config.dockerfilePath,
+    ...REQUIRED_PROMPT_FILES.map((fileName) => buildReviewPromptPath(config, fileName)),
+    path.join(config.promptDir, "REVIEW_STANDARDS.md"),
+    path.join(config.promptDir, "pr-review-brief.md"),
+  ].map(stripLeadingDotSlash);
+
+export const buildDoctorChecks = ({
+  config,
+  existingPaths,
+  probes,
+}: {
+  config: ReviewConfig;
+  existingPaths: ReadonlySet<string>;
+  probes: DoctorProbes;
+}): DoctorCheck[] => {
+  const missingReviewFiles = getRequiredReviewFiles(config).filter(
+    (filePath) => !existingPaths.has(filePath),
+  );
+
+  return [
+    {
+      name: "git",
+      status: probes.git ? "ok" : "fail",
+      message: probes.git ? "Git is available." : "Git is required to create review branches.",
+    },
+    {
+      name: "docker",
+      status: probes.docker ? "ok" : "fail",
+      message: probes.docker ? "Docker is available." : "Docker is required for review sandboxes.",
+    },
+    {
+      name: "docker image",
+      status: probes.dockerImage ? "ok" : "warn",
+      message: probes.dockerImage
+        ? `Docker image ${config.imageName} exists.`
+        : `Docker image ${config.imageName} was not found. Run sandcastle-review build-image.`,
+    },
+    {
+      name: "github cli",
+      status: !config.createPr || probes.gh ? "ok" : "warn",
+      message: !config.createPr
+        ? "GitHub CLI is optional because createPr is disabled."
+        : probes.gh
+          ? "GitHub CLI is authenticated."
+          : "GitHub CLI is needed when createPr is enabled.",
+    },
+    {
+      name: "codex auth",
+      status: probes.codexAuth ? "ok" : "fail",
+      message: probes.codexAuth
+        ? "Codex auth file is available."
+        : "Codex auth file was not found in CODEX_HOME or ~/.codex.",
+    },
+    {
+      name: "review files",
+      status: missingReviewFiles.length === 0 ? "ok" : "fail",
+      message:
+        missingReviewFiles.length === 0
+          ? "All required review prompt files are present."
+          : `Missing ${missingReviewFiles.join(", ")}`,
+    },
+  ];
+};
