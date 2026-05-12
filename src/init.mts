@@ -15,6 +15,12 @@ for (let index = 0; index < args.length; index++) {
     continue;
   }
 
+  const equalsIndex = arg.indexOf("=");
+  if (equalsIndex > 2) {
+    flags.set(arg.slice(0, equalsIndex), arg.slice(equalsIndex + 1));
+    continue;
+  }
+
   const next = args[index + 1];
   if (!next || next.startsWith("--")) {
     flags.set(arg, "true");
