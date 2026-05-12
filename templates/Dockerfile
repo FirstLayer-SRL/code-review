@@ -37,6 +37,7 @@ RUN set -eux; \
 # corresponding review-runner parser and flag contract verification.
 ARG CODEX_CLI_VERSION=0.130.0
 RUN npm install -g "@openai/codex@${CODEX_CLI_VERSION}"
+RUN npm install -g bun@1.3.13
 RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 
 USER ${AGENT_UID}:${AGENT_GID}

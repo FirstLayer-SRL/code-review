@@ -2,7 +2,7 @@
 
 const usage = [
   "Usage:",
-  "  sandcastle-review init [--force] [--package-spec @ppucc/sandcastle-review]",
+  "  sandcastle-review init [--force] [--package-manager pnpm|npm|bun] [--base origin/main] [--no-wizard]",
   "  sandcastle-review run [review options...]",
   "  sandcastle-review cleanup [cleanup options...]",
   "  sandcastle-review build-image [build options...]",

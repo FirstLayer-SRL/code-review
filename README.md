@@ -3,13 +3,6 @@
 Reusable CLI for the Sandcastle/Codex PR review workflow prototyped in the
 `conakry` workspace.
 
-## Current Status
-
-This repository currently contains a mechanical extraction of the working
-prototype. The first goal is behavioral parity with the local `.sandcastle`
-workflow in `conakry`; generalization should happen after the copied runner and
-tests are green here.
-
 ## Commands
 
 ```bash
@@ -22,19 +15,40 @@ pnpm dev -- build-image --dry-run
 pnpm dev -- run --base origin/main --no-pr
 ```
 
-Before the package is published to npm, install or run it from GitHub:
+Published package setup:
 
 ```bash
-npx github:FirstLayer-SRL/code-review init --package-spec github:FirstLayer-SRL/code-review
+pnpm add -D @ppucc/sandcastle-review
+pnpm exec sandcastle-review init
+pnpm review:build
+pnpm review --base origin/main
 ```
 
-Planned published usage:
+The same flow works with npm or bun:
 
 ```bash
-npx @ppucc/sandcastle-review init
-sandcastle-review doctor
-sandcastle-review build-image
-pnpm sandcastle:review --base origin/main
+npm install -D @ppucc/sandcastle-review
+npm exec -- sandcastle-review init
+npm run review:build
+npm run review -- --base origin/main
+```
+
+```bash
+bun add -d @ppucc/sandcastle-review
+bunx sandcastle-review init
+bun run review:build
+bun run review --base origin/main
+```
+
+`sandcastle-review init` detects the package manager from the lockfile, writes
+clean package scripts, then offers an interactive wizard. If you choose to build
+the image, it can also launch the first review and ask for the base branch/ref.
+Use `--no-wizard` for CI or fully non-interactive setup.
+
+Cleanup stays available through the generated script:
+
+```bash
+pnpm review:clean --prune-ledgers
 ```
 
 ## Configuration
