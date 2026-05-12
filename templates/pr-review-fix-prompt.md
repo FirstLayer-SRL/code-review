@@ -78,6 +78,10 @@ If a command is unavailable or too broad for the change, run the closest targete
 Output exactly one JSON object inside `<fix_summary>` tags:
 Do not output Markdown bullets, prose, or code fences outside the tags. Your final response must begin with `<fix_summary>` and end with `</fix_summary>` followed by `<promise>COMPLETE</promise>`.
 
+The `fixedFingerprints` and `skippedFingerprints` fields must together cover exactly the fingerprints from `Verified Findings` whose `verdict` is `"valid"`.
+Do not include fingerprints whose verdict is `false_positive`, duplicate, advisory, already fixed, or otherwise not `"valid"` in either array, even if you mention them in your reasoning while working.
+If you choose not to fix a valid finding, include that valid fingerprint in `skippedFingerprints`; otherwise every valid fingerprint should appear in `fixedFingerprints`.
+
 ```json
 {
   "summary": "what was fixed",

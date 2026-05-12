@@ -1098,6 +1098,15 @@ describe("review prompt diff context", () => {
     expect(prompt).toContain("git diff --numstat {{BASE_REF}}...HEAD | sort -nr | head -n 80");
     expect(prompt).toContain("git diff --find-renames {{BASE_REF}}...HEAD -- path/to/file.ts");
   });
+
+  test("fix prompt limits summary coverage to verifier-valid fingerprints", () => {
+    const prompt = readFileSync("templates/pr-review-fix-prompt.md", "utf8");
+
+    expect(prompt).toContain(
+      'cover exactly the fingerprints from `Verified Findings` whose `verdict` is `"valid"`',
+    );
+    expect(prompt).toContain("Do not include fingerprints whose verdict is `false_positive`");
+  });
 });
 
 describe("isSandcastleReviewBranch", () => {
