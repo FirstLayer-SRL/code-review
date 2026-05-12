@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Reusable Sandcastle/Codex PR review workflow CLI.",
   "bin": {
-    "sandcastle-review": "./dist/cli.mjs"
+    "sandcastle-review": "dist/cli.mjs"
   },
   "files": [
     "dist",
