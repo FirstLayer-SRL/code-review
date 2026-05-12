@@ -3,7 +3,7 @@
 Reusable CLI for the Sandcastle/Codex PR review workflow prototyped in the
 `conakry` workspace.
 
-## Commands
+## Develop This CLI
 
 ```bash
 pnpm install
@@ -15,16 +15,46 @@ pnpm dev -- build-image --dry-run
 pnpm dev -- run --base origin/main --no-pr
 ```
 
-Published package setup:
+## Run In A New Project
+
+Install the package once in the project that should use Sandcastle review:
 
 ```bash
 pnpm add -D @ppucc/sandcastle-review
+```
+
+Initialize the project. This creates `.sandcastle/`, `sandcastle.config.mjs`,
+and clean package scripts:
+
+```bash
 pnpm exec sandcastle-review init
+```
+
+Build the local review image:
+
+```bash
 pnpm review:build
+```
+
+Run a review against the base branch:
+
+```bash
 pnpm review --base origin/main
 ```
 
-The same flow works with npm or bun:
+For the first smoke test, avoid creating a PR:
+
+```bash
+pnpm review --base origin/main --no-pr
+```
+
+Cleanup stays available through the generated script:
+
+```bash
+pnpm review:clean --prune-ledgers
+```
+
+The same setup works with npm:
 
 ```bash
 npm install -D @ppucc/sandcastle-review
@@ -40,15 +70,23 @@ bun run review:build
 bun run review --base origin/main
 ```
 
-`sandcastle-review init` detects the package manager from the lockfile, writes
-clean package scripts, then offers an interactive wizard. If you choose to build
-the image, it can also launch the first review and ask for the base branch/ref.
-Use `--no-wizard` for CI or fully non-interactive setup.
+After `init`, each package manager can use the same generated scripts:
 
-Cleanup stays available through the generated script:
+```json
+{
+  "review": "sandcastle-review run",
+  "review:build": "sandcastle-review build-image",
+  "review:clean": "sandcastle-review cleanup"
+}
+```
+
+`sandcastle-review init` detects the package manager from the lockfile, writes
+the review configuration, then offers an interactive wizard. If you choose to
+build the image, it can also launch the first review and ask for the base
+branch/ref. Use `--no-wizard` for CI or fully non-interactive setup:
 
 ```bash
-pnpm review:clean --prune-ledgers
+pnpm exec sandcastle-review init --no-wizard --base origin/main
 ```
 
 ## Configuration
@@ -76,11 +114,3 @@ export default {
   codexCliVersion: "0.130.0",
 };
 ```
-
-## Extraction Plan
-
-1. Keep `src/run.mts`, `src/core.mts`, and `src/cleanup.mts` behavior-compatible
-   with the prototype.
-2. Move repo-specific constants behind project config.
-3. Make `init` idempotent and conservative.
-4. Use `conakry` as the first real consumer before removing its local runner.
