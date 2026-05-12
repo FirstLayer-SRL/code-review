@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Reusable Sandcastle/Codex PR review workflow CLI.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FirstLayer-SRL/code-review.git"
+  },
   "bin": {
     "sandcastle-review": "dist/cli.mjs"
   },
