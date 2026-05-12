@@ -22,7 +22,6 @@ import {
   createSidecarBranchName,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
-  evaluateFixDiffPolicy,
   extractTaggedJson,
   shellEscape,
   isSandcastleReviewBranch,
@@ -722,36 +721,6 @@ try {
         verdicts,
         fixSummaryErrors,
         commits: fixResult.commits,
-        stopReason: "verification_blocked",
-      });
-      finalStopReason = "verification_blocked";
-      break;
-    }
-
-    const changedFilesOutput = await execTrimmed("git", [
-      "diff",
-      "--name-only",
-      preFixSha,
-      branch,
-      "--",
-    ]);
-    const fixDiffPolicy = evaluateFixDiffPolicy({
-      changedFiles: changedFilesOutput ? changedFilesOutput.split(/\r?\n/) : [],
-      findings,
-      validFingerprints,
-    });
-    await writeJson(`cycle-${cycle}-fix-diff-policy.json`, fixDiffPolicy);
-
-    if (!fixDiffPolicy.allowed) {
-      console.log("Fixer changed files outside the deterministic host-side policy. Stopping.");
-      (runRecord.cycles as unknown[]).push({
-        cycle,
-        findings,
-        reviewOutputs,
-        verdicts,
-        fixSummary,
-        commits: fixResult.commits,
-        fixDiffPolicy,
         stopReason: "verification_blocked",
       });
       finalStopReason = "verification_blocked";

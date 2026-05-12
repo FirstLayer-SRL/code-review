@@ -151,19 +151,6 @@ export type GitWorktreeEntry = {
   branch?: string;
 };
 
-export type FixDiffPolicyInput = {
-  changedFiles: string[];
-  findings: FindingsOutput;
-  validFingerprints: ReadonlySet<string>;
-};
-
-export type FixDiffPolicyResult = {
-  allowed: boolean;
-  errors: string[];
-  changedFiles: string[];
-  sensitiveChangedFiles: string[];
-};
-
 const ALLOWED_VERDICTS = new Set(["valid", "false_positive", "already_fixed"]);
 const ALLOWED_REREVIEW_STOP_REASONS = new Set([
   "clean",
@@ -1108,69 +1095,6 @@ export const createReviewPullRequest = async ({
       { env: deps.hostGitHubCliEnv },
     );
   }
-};
-
-const SENSITIVE_FIX_PATH_PATTERNS = [
-  /^\.github\/workflows\//,
-  /^\.npmrc$/,
-  /^\.yarnrc(?:\.yml)?$/,
-  /^\.pnpmfile\.cjs$/,
-  /^package\.json$/,
-  /^pnpm-lock\.yaml$/,
-  /^package-lock\.json$/,
-  /^yarn\.lock$/,
-  /^\.sandcastle\/(?:pr-review(?:-core)?\.mts|Dockerfile|\.env(?:\.example)?)$/,
-  /(^|\/)\.env(?:\.|$)/,
-  /(^|\/)(?:auth|credentials?|secrets?|tokens?)(?:\.|$)/i,
-];
-
-const isSensitiveFixPath = (filePath: string) =>
-  SENSITIVE_FIX_PATH_PATTERNS.some((pattern) => pattern.test(filePath));
-
-export const evaluateFixDiffPolicy = ({
-  changedFiles,
-  findings,
-  validFingerprints,
-}: FixDiffPolicyInput): FixDiffPolicyResult => {
-  const validFindings = (findings.findings ?? []).filter((finding) =>
-    validFingerprints.has(finding.fingerprint),
-  );
-  const allowedFiles = new Set(validFindings.flatMap((finding) => finding.affectedFiles));
-  const normalizedChangedFiles = [...new Set(changedFiles.filter((filePath) => filePath.trim()))];
-  const sensitiveChangedFiles = normalizedChangedFiles.filter(isSensitiveFixPath);
-  const errors: string[] = [];
-
-  for (const filePath of normalizedChangedFiles) {
-    const isAllowed = allowedFiles.has(filePath);
-
-    if (!isAllowed) {
-      errors.push(
-        `Unexpected fixer change outside verifier-valid affected files: ${filePath}`,
-      );
-      continue;
-    }
-
-    if (isSensitiveFixPath(filePath)) {
-      const hasDirectSensitiveFinding = validFindings.some(
-        (finding) =>
-          finding.fingerprint.startsWith(`${filePath}:`) &&
-          (finding.affectedFiles ?? []).includes(filePath),
-      );
-
-      if (!hasDirectSensitiveFinding) {
-        errors.push(
-          `Sensitive fixer change requires a verifier-valid finding fingerprint on that exact path: ${filePath}`,
-        );
-      }
-    }
-  }
-
-  return {
-    allowed: errors.length === 0,
-    errors,
-    changedFiles: normalizedChangedFiles,
-    sensitiveChangedFiles,
-  };
 };
 
 export const decideReviewFinalization = ({

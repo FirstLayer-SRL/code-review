@@ -18,7 +18,6 @@ import {
   createSidecarBranchName,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
-  evaluateFixDiffPolicy,
   extractMarkdownFindings,
   extractTaggedJson,
   findWorktreePathForBranch,
@@ -981,87 +980,6 @@ describe("withSidecarSandbox", () => {
       "/repo/.sandcastle/worktrees/sidecar",
     ]);
     expect(execFile).toHaveBeenCalledWith("git", ["branch", "-D", branch]);
-  });
-});
-
-describe("evaluateFixDiffPolicy", () => {
-  const findings = {
-    findings: [
-      {
-        fingerprint: ".sandcastle/pr-review.mts:1:runner",
-        severity: "P1",
-        confidence: 0.9,
-        title: "Runner issue",
-        evidence: "Runner evidence",
-        affectedFiles: [".sandcastle/pr-review.mts"],
-        suggestedFix: "Fix runner",
-      },
-      {
-        fingerprint: "src/app.ts:2:logic",
-        severity: "P2",
-        confidence: 0.8,
-        title: "Logic issue",
-        evidence: "Logic evidence",
-        affectedFiles: ["src/app.ts"],
-        suggestedFix: "Fix logic",
-      },
-    ],
-  };
-
-  test("allows changes tied to verifier-valid affected files, including sensitive runner files", () => {
-    expect(
-      evaluateFixDiffPolicy({
-        changedFiles: [".sandcastle/pr-review.mts", "src/app.ts"],
-        findings,
-        validFingerprints: new Set([
-          ".sandcastle/pr-review.mts:1:runner",
-          "src/app.ts:2:logic",
-        ]),
-      }),
-    ).toMatchObject({
-      allowed: true,
-      errors: [],
-      sensitiveChangedFiles: [".sandcastle/pr-review.mts"],
-    });
-  });
-
-  test("blocks unexpected fixer changes outside verifier-valid affected files", () => {
-    const result = evaluateFixDiffPolicy({
-      changedFiles: ["src/app.ts", ".github/workflows/ci.yml"],
-      findings,
-      validFingerprints: new Set(["src/app.ts:2:logic"]),
-    });
-
-    expect(result.allowed).toBe(false);
-    expect(result.errors).toContain(
-      "Unexpected fixer change outside verifier-valid affected files: .github/workflows/ci.yml",
-    );
-  });
-
-  test("blocks sensitive changes that are only indirectly listed on another finding", () => {
-    const result = evaluateFixDiffPolicy({
-      changedFiles: ["package.json"],
-      findings: {
-        findings: [
-          {
-            fingerprint: "src/app.ts:2:logic",
-            severity: "P2",
-            confidence: 0.8,
-            title: "Logic issue",
-            evidence: "Logic evidence",
-            affectedFiles: ["src/app.ts", "package.json"],
-            suggestedFix: "Fix logic",
-          },
-        ],
-      },
-      validFingerprints: new Set(["src/app.ts:2:logic"]),
-    });
-
-    expect(result.allowed).toBe(false);
-    expect(result.sensitiveChangedFiles).toEqual(["package.json"]);
-    expect(result.errors).toContain(
-      "Sensitive fixer change requires a verifier-valid finding fingerprint on that exact path: package.json",
-    );
   });
 });
 
