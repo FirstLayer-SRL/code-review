@@ -32,7 +32,6 @@ for (let index = 0; index < args.length; index++) {
 }
 
 const force = flags.has("--force");
-const baseRef = flags.get("--base") ?? "origin/main";
 const packageSpec = flags.get("--package-spec") ?? "@ppucc/sandcastle-review";
 const cwd = process.cwd();
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -91,7 +90,6 @@ await ensureCopy("gitignore", ".sandcastle/.gitignore");
 const configPath = path.join(cwd, "sandcastle.config.mjs");
 if (!existsSync(configPath) || force) {
   const config = {
-    baseRef,
     imageName: "sandcastle:review",
     packageManager: DEFAULT_REVIEW_CONFIG.packageManager,
     installCommand: DEFAULT_REVIEW_CONFIG.installCommand,
@@ -122,4 +120,4 @@ await updatePackageJson();
 console.log("");
 console.log("Next steps:");
 console.log("  sandcastle-review build-image");
-console.log(`  sandcastle-review run --base ${baseRef} --no-pr`);
+console.log(`  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --no-pr`);

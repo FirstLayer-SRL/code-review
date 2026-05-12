@@ -27,7 +27,7 @@ export type ReviewConfig = {
 export type RawReviewConfig = Partial<ReviewConfig>;
 
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
-  baseRef: "origin/staging",
+  baseRef: "origin/main",
   imageName: "sandcastle:kathmandu",
   packageManager: "pnpm",
   installCommand:

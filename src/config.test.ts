@@ -9,7 +9,7 @@ import {
 describe("resolveReviewConfig", () => {
   test("keeps prototype-compatible defaults when no config is provided", () => {
     expect(resolveReviewConfig()).toMatchObject({
-      baseRef: "origin/staging",
+      baseRef: "origin/main",
       imageName: "sandcastle:kathmandu",
       installCommand:
         "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
