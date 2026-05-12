@@ -17,7 +17,7 @@ This pipeline must not require human intervention. Use `verification_blocked` on
 
 # Review Standards
 
-!`cat .sandcastle/REVIEW_STANDARDS.md`
+!`cat {{REVIEW_STANDARDS_PATH}}`
 
 # Handoff
 

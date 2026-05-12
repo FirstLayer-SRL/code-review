@@ -1048,7 +1048,12 @@ export const createReviewPullRequest = async ({
   deps: RemotePublishDeps;
 }) => {
   await deps.preflightGitHubCli();
-  await deps.execFile("git", ["push", "-u", "origin", `${headBranch}:${headBranch}`]);
+  await deps.execFile("gh", ["auth", "setup-git", "--hostname", "github.com"], {
+    env: deps.hostGitHubCliEnv,
+  });
+  await deps.execFile("git", ["push", "-u", "origin", `${headBranch}:${headBranch}`], {
+    env: deps.hostGitHubCliEnv,
+  });
 
   try {
     return await deps.execTrimmed(

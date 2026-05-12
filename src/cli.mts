@@ -2,16 +2,20 @@
 
 const usage = [
   "Usage:",
-  "  sandcastle-review init [--base origin/main] [--force]",
+  "  sandcastle-review init [--base origin/main] [--force] [--package-spec @ppucc/sandcastle-review]",
   "  sandcastle-review run [review options...]",
   "  sandcastle-review cleanup [cleanup options...]",
+  "  sandcastle-review build-image [build options...]",
+  "  sandcastle-review doctor [--config sandcastle.config.mjs]",
   "",
   "Development:",
   "  pnpm dev -- init",
   "  pnpm dev -- run --base origin/main --no-pr",
 ].join("\n");
 
-const [command, ...rest] = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const normalizedArgs = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
+const [command, ...rest] = normalizedArgs;
 
 if (!command || command === "--help" || command === "-h") {
   console.log(usage);
@@ -30,6 +34,12 @@ switch (command) {
     break;
   case "cleanup":
     await import("./cleanup.mjs");
+    break;
+  case "build-image":
+    await import("./build-image.mjs");
+    break;
+  case "doctor":
+    await import("./doctor.mjs");
     break;
   default:
     console.error(`Unknown command: ${command}`);

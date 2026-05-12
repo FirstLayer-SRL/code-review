@@ -760,12 +760,15 @@ describe("remote publish helpers", () => {
       }),
     ).resolves.toBe("https://github.com/org/repo/pull/1");
     expect(preflightGitHubCli).toHaveBeenCalledOnce();
+    expect(execFile).toHaveBeenCalledWith("gh", ["auth", "setup-git", "--hostname", "github.com"], {
+      env: { GH_TOKEN: "token" },
+    });
     expect(execFile).toHaveBeenCalledWith("git", [
       "push",
       "-u",
       "origin",
       "sandcastle/pr-review/run:sandcastle/pr-review/run",
-    ]);
+    ], { env: { GH_TOKEN: "token" } });
     expect(execTrimmed).toHaveBeenCalledWith(
       "gh",
       expect.arrayContaining(["pr", "create", "--base", "main"]),
@@ -1089,6 +1092,8 @@ describe("review prompt diff context", () => {
     const prompt = readFileSync(promptFile, "utf8");
 
     expect(prompt).not.toMatch(/^!`git diff --find-renames \{\{BASE_REF\}\}\.\.\.HEAD`$/m);
+    expect(prompt).not.toContain("cat .sandcastle/REVIEW_STANDARDS.md");
+    expect(prompt).toContain("cat {{REVIEW_STANDARDS_PATH}}");
     expect(prompt).toContain("git diff --name-status --find-renames {{BASE_REF}}...HEAD");
     expect(prompt).toContain("git diff --numstat {{BASE_REF}}...HEAD | sort -nr | head -n 80");
     expect(prompt).toContain("git diff --find-renames {{BASE_REF}}...HEAD -- path/to/file.ts");

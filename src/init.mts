@@ -3,6 +3,8 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { DEFAULT_REVIEW_CONFIG } from "./config.mjs";
+
 const args = process.argv.slice(2);
 const flags = new Map<string, string>();
 
@@ -25,6 +27,7 @@ for (let index = 0; index < args.length; index++) {
 
 const force = flags.has("--force");
 const baseRef = flags.get("--base") ?? "origin/main";
+const packageSpec = flags.get("--package-spec") ?? "@ppucc/sandcastle-review";
 const cwd = process.cwd();
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(moduleDir, "..");
@@ -60,8 +63,8 @@ const updatePackageJson = async () => {
 
   packageJson.scripts = {
     ...packageJson.scripts,
-    "sandcastle:review": "sandcastle-review run",
-    "sandcastle:cleanup": "sandcastle-review cleanup",
+    "sandcastle:review": `npx ${packageSpec} run`,
+    "sandcastle:cleanup": `npx ${packageSpec} cleanup`,
   };
 
   await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
@@ -79,29 +82,38 @@ await ensureCopy("pr-review-brief.md", ".sandcastle/pr-review-brief.md");
 await ensureCopy("env.example", ".sandcastle/.env.example");
 await ensureCopy("gitignore", ".sandcastle/.gitignore");
 
-const configPath = path.join(cwd, "sandcastle.config.ts");
+const configPath = path.join(cwd, "sandcastle.config.mjs");
 if (!existsSync(configPath) || force) {
+  const config = {
+    baseRef,
+    imageName: "sandcastle:review",
+    packageManager: DEFAULT_REVIEW_CONFIG.packageManager,
+    installCommand: DEFAULT_REVIEW_CONFIG.installCommand,
+    createPr: true,
+    model: DEFAULT_REVIEW_CONFIG.model,
+    fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
+    fastServiceTier: DEFAULT_REVIEW_CONFIG.fastServiceTier,
+    promptDir: DEFAULT_REVIEW_CONFIG.promptDir,
+    dockerfilePath: DEFAULT_REVIEW_CONFIG.dockerfilePath,
+    dockerBuildContext: DEFAULT_REVIEW_CONFIG.dockerBuildContext,
+    codexCliVersion: DEFAULT_REVIEW_CONFIG.codexCliVersion,
+  };
+
   await writeFile(
     configPath,
     [
-      "export default {",
-      `  baseRef: ${JSON.stringify(baseRef)},`,
-      '  imageName: "sandcastle:review",',
-      '  packageManager: "pnpm",',
-      '  installCommand: "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",',
-      '  createPr: true,',
-      "};",
+      `export default ${JSON.stringify(config, null, 2)};`,
       "",
     ].join("\n"),
   );
-  console.log("write sandcastle.config.ts");
+  console.log("write sandcastle.config.mjs");
 } else {
-  console.log("skip sandcastle.config.ts (already exists)");
+  console.log("skip sandcastle.config.mjs (already exists)");
 }
 
 await updatePackageJson();
 
 console.log("");
 console.log("Next steps:");
-console.log("  npx sandcastle docker build-image --image-name sandcastle:review --dockerfile .sandcastle/Dockerfile");
+console.log("  sandcastle-review build-image");
 console.log(`  sandcastle-review run --base ${baseRef} --no-pr`);

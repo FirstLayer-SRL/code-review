@@ -1,7 +1,6 @@
 {
-  "name": "@plus39/sandcastle-review",
+  "name": "@ppucc/sandcastle-review",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "Reusable Sandcastle/Codex PR review workflow CLI.",
   "bin": {
@@ -12,9 +11,13 @@
     "templates",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx src/cli.mts",
+    "prepare": "npm run build",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

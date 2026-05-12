@@ -7,7 +7,7 @@ Do not broaden scope into advisory hardening, generic test coverage, or refactor
 
 # Review Standards
 
-!`cat .sandcastle/REVIEW_STANDARDS.md`
+!`cat {{REVIEW_STANDARDS_PATH}}`
 
 # Handoff
 

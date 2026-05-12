@@ -16,7 +16,7 @@ You did not produce the findings below. Your job is to decide whether each findi
 
 # Review Standards
 
-!`cat .sandcastle/REVIEW_STANDARDS.md`
+!`cat {{REVIEW_STANDARDS_PATH}}`
 
 # Current Branch Context
 

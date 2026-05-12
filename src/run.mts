@@ -38,16 +38,14 @@ import {
   validateVerifierVerdicts,
   type VerdictsOutput,
 } from "./core.mjs";
+import {
+  DEFAULT_REVIEW_CONFIG,
+  buildReviewPromptPath,
+  loadReviewConfig,
+} from "./config.mjs";
 
 const execFile = promisify(execFileWithCallback);
-const DEFAULT_CODEX_MODEL = "gpt-5.5";
-const DEFAULT_CODEX_FAST_MODEL = "gpt-5.5";
-const CODEX_FAST_SERVICE_TIER = "fast";
-const DEFAULT_CREATE_PR = true;
-const DEFAULT_MAX_CYCLES = 12;
 const SENSITIVE_SANDBOX_ENV_KEYS = ["OPENAI_API_KEY", "GH_TOKEN"] as const;
-const REVIEW_PROFILES = ["security", "correctness", "tests", "architecture"] as const;
-const REREVIEW_PROFILES = ["resolution", "regression", "edge-cases"] as const;
 const MAX_SANDBOX_SIGNAL_LISTENERS = 64;
 
 process.setMaxListeners(Math.max(process.getMaxListeners(), MAX_SANDBOX_SIGNAL_LISTENERS));
@@ -151,13 +149,12 @@ const makePhaseAgent = (phase: ReviewPhase, model: string, serviceTier?: string)
 
 const usage = [
   "Usage:",
-  `  pnpm sandcastle:review [--base origin/staging] [--cycles ${DEFAULT_MAX_CYCLES}] [--brief path/to/brief.md] [--model model-id] [--fast] [--no-pr] [--allow-review-branch]`,
-  `  tsx .sandcastle/pr-review.mts [--base origin/staging] [--cycles ${DEFAULT_MAX_CYCLES}] [--brief path/to/brief.md] [--model model-id] [--fast] [--no-pr] [--allow-review-branch]`,
+  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--model model-id] [--fast] [--no-pr] [--allow-review-branch]`,
   "",
   "Example:",
-  "  pnpm sandcastle:review --base origin/staging",
-  "  pnpm sandcastle:review --base origin/staging --fast",
-  "  pnpm sandcastle:review --base origin/staging --no-pr",
+  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
+  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --fast`,
+  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --no-pr`,
 ].join("\n");
 
 const args = process.argv.slice(2);
@@ -187,7 +184,6 @@ for (let index = 0; index < args.length; index++) {
   index++;
 }
 
-const briefPath = flags.get("--brief") ?? positional[0] ?? ".sandcastle/pr-review-brief.md";
 const wantsHelp = flags.has("--help") || flags.has("-h");
 
 if (wantsHelp) {
@@ -195,7 +191,11 @@ if (wantsHelp) {
   process.exit(0);
 }
 
-const DEFAULT_BASE_REF = "origin/staging";
+const { config: reviewConfig, configPath } = await loadReviewConfig({
+  configPath: flags.get("--config"),
+});
+const briefPath =
+  flags.get("--brief") ?? positional[0] ?? path.join(reviewConfig.promptDir, "pr-review-brief.md");
 const validateBaseRef = (value: string) => {
   const allowedRefPattern = /^(?!-)(?!.*(?:\.\.|@\{|\/\/|\.lock(?:\/|$)))[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
@@ -208,20 +208,20 @@ const validateBaseRef = (value: string) => {
   return value;
 };
 
-const baseRef = validateBaseRef(flags.get("--base") ?? DEFAULT_BASE_REF);
-const cycles = Number.parseInt(flags.get("--cycles") ?? String(DEFAULT_MAX_CYCLES), 10);
+const baseRef = validateBaseRef(flags.get("--base") ?? reviewConfig.baseRef);
+const cycles = Number.parseInt(flags.get("--cycles") ?? String(reviewConfig.maxCycles), 10);
 const maxCycles = Number.isFinite(cycles) && cycles > 0 ? cycles : 1;
 const useFastServiceTier = flags.has("--fast");
-const reviewServiceTier = useFastServiceTier ? CODEX_FAST_SERVICE_TIER : undefined;
+const reviewServiceTier = useFastServiceTier ? reviewConfig.fastServiceTier : undefined;
 const reviewAgentModel =
-  flags.get("--model") ?? (useFastServiceTier ? DEFAULT_CODEX_FAST_MODEL : DEFAULT_CODEX_MODEL);
-const shouldCreatePr = DEFAULT_CREATE_PR && !flags.has("--no-pr");
+  flags.get("--model") ?? (useFastServiceTier ? reviewConfig.fastModel : reviewConfig.model);
+const shouldCreatePr = reviewConfig.createPr && !flags.has("--no-pr");
 const allowReviewBranch = flags.has("--allow-review-branch");
 const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
 const runDir = path.join(".context", "review-runs", runId);
 const branch = `sandcastle/pr-review/${runId}`;
-const SANDBOX_PNPM_STORE_HOST_PATH = path.resolve(".sandcastle", "pnpm-store-linux");
-const SANDBOX_PNPM_STORE_PATH = "/.pnpm-store";
+const SANDBOX_PNPM_STORE_HOST_PATH = path.resolve(reviewConfig.pnpmStoreHostPath);
+const SANDBOX_PNPM_STORE_PATH = reviewConfig.pnpmStorePath;
 const sandboxSetupCommands = [
   {
     name: "sandbox-setup-safe-directory",
@@ -229,11 +229,12 @@ const sandboxSetupCommands = [
   },
   {
     name: "sandbox-setup-install",
-    command: `pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir ${SANDBOX_PNPM_STORE_PATH}`,
+    command: reviewConfig.installCommand,
   },
 ] as const;
 
 const stringify = (value: unknown) => JSON.stringify(value, null, 2);
+const reviewStandardsPathArg = shellEscape(path.join(reviewConfig.promptDir, "REVIEW_STANDARDS.md"));
 
 const writeJson = (fileName: string, value: unknown) =>
   writeFile(path.join(runDir, fileName), `${stringify(value)}\n`);
@@ -252,7 +253,7 @@ const getExecErrorMessage = (error: unknown) => {
   return String(error);
 };
 
-sandcastleEnv = parseEnvFile(path.resolve(".sandcastle", ".env"));
+sandcastleEnv = parseEnvFile(path.resolve(reviewConfig.envPath));
 
 const resolveConfiguredSecret = (key: string) => sandcastleEnv[key] || process.env[key] || "";
 const hostCodexHome = process.env.CODEX_HOME
@@ -282,7 +283,7 @@ const preflightGitHubCli = async () => {
     await execFile("gh", ["auth", "status", "--hostname", "github.com"], { env: hostGitHubCliEnv });
   } catch (error) {
     throw new Error(
-      `Host GitHub CLI is not authenticated for github.com. Authenticate gh on the host, set GH_TOKEN in .sandcastle/.env, or run with --no-pr. ${getExecErrorMessage(error)}`,
+      `Host GitHub CLI is not authenticated for github.com. Authenticate gh on the host, set GH_TOKEN in ${reviewConfig.envPath}, or run with --no-pr. ${getExecErrorMessage(error)}`,
     );
   }
 };
@@ -313,7 +314,7 @@ const createReviewSandbox = async (sandboxBranch: string) => {
   return sandcastle.createSandbox({
     branch: sandboxBranch,
     sandbox: docker({
-      imageName: "sandcastle:kathmandu",
+      imageName: reviewConfig.imageName,
       env: sandboxStartupEnv,
       mounts: [
         ...writableGitMounts,
@@ -411,11 +412,12 @@ const runProfiledFindings = async ({
         maxIterations: 1,
         completionSignal: "<promise>COMPLETE</promise>",
         agent: makePhaseAgent("review", reviewAgentModel, reviewServiceTier),
-        promptFile: "./.sandcastle/pr-review-findings-prompt.md",
+        promptFile: buildReviewPromptPath(reviewConfig, "pr-review-findings-prompt.md"),
         promptArgs: {
           BASE_REF: baseRef,
           HANDOFF: brief,
           REVIEW_PROFILE: profile,
+          REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
         },
       }),
   });
@@ -464,7 +466,7 @@ const runProfiledRereview = async ({
         maxIterations: 1,
         completionSignal: "<promise>COMPLETE</promise>",
         agent: makePhaseAgent("rereview", reviewAgentModel, reviewServiceTier),
-        promptFile: "./.sandcastle/pr-review-rereview-prompt.md",
+        promptFile: buildReviewPromptPath(reviewConfig, "pr-review-rereview-prompt.md"),
         promptArgs: {
           BASE_REF: baseRef,
           HANDOFF: brief,
@@ -472,6 +474,7 @@ const runProfiledRereview = async ({
           VERDICTS_JSON: stringify(verdicts),
           FIX_SUMMARY_JSON: stringify(fixSummary),
           REREVIEW_PROFILE: profile,
+          REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
         },
       }),
   });
@@ -508,14 +511,16 @@ console.log(`Branch: ${branch}`);
 console.log(`Base ref: ${baseRef}`);
 console.log(`Start branch: ${startingBranch || "(detached)"}`);
 console.log(`Brief: ${briefPath}`);
+console.log(`Config: ${configPath ?? "(defaults)"}`);
+console.log(`Image: ${reviewConfig.imageName}`);
 console.log(
   `Agent: codex (${reviewAgentModel}${reviewServiceTier ? `, service_tier=${reviewServiceTier}` : ""})`,
 );
 console.log(
   `Reasoning efforts: review=${PHASE_EFFORTS.review}, verify=${PHASE_EFFORTS.verify}, fix=${PHASE_EFFORTS.fix}, rereview=${PHASE_EFFORTS.rereview}`,
 );
-console.log(`Review profiles: ${REVIEW_PROFILES.join(", ")}`);
-console.log(`Re-review profiles: ${REREVIEW_PROFILES.join(", ")}`);
+console.log(`Review profiles: ${reviewConfig.reviewProfiles.join(", ")}`);
+console.log(`Re-review profiles: ${reviewConfig.rereviewProfiles.join(", ")}`);
 console.log(`Create PR: ${shouldCreatePr ? `yes, into ${prBaseBranch}` : "no"}`);
 console.log(`Ledger: ${runDir}`);
 
@@ -527,13 +532,17 @@ const runRecord: Record<string, unknown> = {
   startingBranch,
   prBaseBranch,
   createPr: shouldCreatePr,
+  configPath,
+  imageName: reviewConfig.imageName,
+  installCommand: reviewConfig.installCommand,
+  promptDir: reviewConfig.promptDir,
   agent: "codex",
   model: reviewAgentModel,
   serviceTier: reviewServiceTier,
   phaseEfforts: PHASE_EFFORTS,
   phaseSandboxModes: PHASE_SANDBOX_MODES,
-  reviewProfiles: REVIEW_PROFILES,
-  rereviewProfiles: REREVIEW_PROFILES,
+  reviewProfiles: reviewConfig.reviewProfiles,
+  rereviewProfiles: reviewConfig.rereviewProfiles,
   briefPath: path.resolve(briefPath),
   runDir,
   startedAt: new Date().toISOString(),
@@ -571,7 +580,7 @@ try {
     console.log(`\n=== Review cycle ${cycle}/${maxCycles} ===\n`);
 
     const reviewSettled = await Promise.allSettled(
-      REVIEW_PROFILES.map((profile) =>
+      reviewConfig.reviewProfiles.map((profile) =>
         runProfiledFindings({
           sourceRef: branch,
           cycle,
@@ -617,11 +626,12 @@ try {
       maxIterations: 1,
       completionSignal: "<promise>COMPLETE</promise>",
       agent: makePhaseAgent("verify", reviewAgentModel, reviewServiceTier),
-      promptFile: "./.sandcastle/pr-review-verify-prompt.md",
+      promptFile: buildReviewPromptPath(reviewConfig, "pr-review-verify-prompt.md"),
       promptArgs: {
         BASE_REF: baseRef,
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
+        REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
       },
     });
 
@@ -682,12 +692,13 @@ try {
       maxIterations: 10,
       completionSignal: "<promise>COMPLETE</promise>",
       agent: makePhaseAgent("fix", reviewAgentModel, reviewServiceTier),
-      promptFile: "./.sandcastle/pr-review-fix-prompt.md",
+      promptFile: buildReviewPromptPath(reviewConfig, "pr-review-fix-prompt.md"),
       promptArgs: {
         BASE_REF: baseRef,
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
         VERDICTS_JSON: stringify(verdicts),
+        REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
       },
     });
     fixerCommitShas.push(...fixResult.commits.map((commit) => commit.sha));
@@ -755,7 +766,7 @@ try {
     const rereviewVerdicts = verdicts;
     const rereviewFixSummary = fixSummary;
     const rereviewSettled = await Promise.allSettled(
-      REREVIEW_PROFILES.map((profile) =>
+      reviewConfig.rereviewProfiles.map((profile) =>
         runProfiledRereview({
           sourceRef: branch,
           cycle,
