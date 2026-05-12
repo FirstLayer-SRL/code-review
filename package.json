@@ -1,6 +1,6 @@
 {
   "name": "@ppucc/sandcastle-review",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Reusable Sandcastle/Codex PR review workflow CLI.",
   "repository": {
