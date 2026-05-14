@@ -14,7 +14,6 @@ export type DoctorProbes = {
   git: boolean;
   docker: boolean;
   dockerImage: boolean;
-  gh: boolean;
   codexAuth: boolean;
 };
 
@@ -65,15 +64,6 @@ export const buildDoctorChecks = ({
       message: probes.dockerImage
         ? `Docker image ${config.imageName} exists.`
         : `Docker image ${config.imageName} was not found. Run sandcastle-review build-image.`,
-    },
-    {
-      name: "github cli",
-      status: !config.createPr || probes.gh ? "ok" : "warn",
-      message: !config.createPr
-        ? "GitHub CLI is optional because createPr is disabled."
-        : probes.gh
-          ? "GitHub CLI is authenticated."
-          : "GitHub CLI is needed when createPr is enabled.",
     },
     {
       name: "codex auth",

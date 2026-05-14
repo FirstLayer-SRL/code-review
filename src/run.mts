@@ -17,7 +17,6 @@ import {
   buildCheckedSetupScript,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
-  createReviewPullRequest,
   createSandcastleWorktreeName,
   createSidecarBranchName,
   decideReviewFinalization,
@@ -25,7 +24,6 @@ import {
   extractTaggedJson,
   shellEscape,
   isSandcastleReviewBranch,
-  verifyRemoteBaseContainsSha,
   withSidecarSandbox,
   type CodexEffort,
   type CodexSandboxMode,
@@ -44,7 +42,7 @@ import {
 } from "./config.mjs";
 
 const execFile = promisify(execFileWithCallback);
-const SENSITIVE_SANDBOX_ENV_KEYS = ["OPENAI_API_KEY", "GH_TOKEN"] as const;
+const SENSITIVE_SANDBOX_ENV_KEYS = ["OPENAI_API_KEY"] as const;
 const MAX_SANDBOX_SIGNAL_LISTENERS = 64;
 
 process.setMaxListeners(Math.max(process.getMaxListeners(), MAX_SANDBOX_SIGNAL_LISTENERS));
@@ -66,47 +64,8 @@ const PHASE_SANDBOX_MODES = {
   rereview: "read-only",
 } as const satisfies Record<ReviewPhase, CodexSandboxMode>;
 
-const parseEnvFile = (filePath: string): Record<string, string> => {
-  if (!existsSync(filePath)) {
-    return {};
-  }
-
-  const values: Record<string, string> = {};
-
-  for (const rawLine of readFileSync(filePath, "utf8").split(/\r?\n/)) {
-    const line = rawLine.trim();
-
-    if (!line || line.startsWith("#")) {
-      continue;
-    }
-
-    const normalizedLine = line.startsWith("export ") ? line.slice("export ".length).trim() : line;
-    const separatorIndex = normalizedLine.indexOf("=");
-
-    if (separatorIndex <= 0) {
-      continue;
-    }
-
-    const key = normalizedLine.slice(0, separatorIndex).trim();
-    let value = normalizedLine.slice(separatorIndex + 1).trim();
-
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-
-    values[key] = value;
-  }
-
-  return values;
-};
-
-let sandcastleEnv: Record<string, string> = {};
 let codexAuthPayload = "";
 let sandboxStartupEnv: Record<string, string> = {};
-let hostGitHubCliEnv: NodeJS.ProcessEnv = process.env;
 
 const codexAgent = ({
   model,
@@ -148,12 +107,11 @@ const makePhaseAgent = (phase: ReviewPhase, model: string, serviceTier?: string)
 
 const usage = [
   "Usage:",
-  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--model model-id] [--fast] [--no-pr] [--allow-review-branch]`,
+  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--model model-id] [--fast] [--allow-review-branch]`,
   "",
   "Example:",
   `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
   `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --fast`,
-  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --no-pr`,
 ].join("\n");
 
 const args = process.argv.slice(2);
@@ -214,7 +172,6 @@ const useFastServiceTier = flags.has("--fast");
 const reviewServiceTier = useFastServiceTier ? reviewConfig.fastServiceTier : undefined;
 const reviewAgentModel =
   flags.get("--model") ?? (useFastServiceTier ? reviewConfig.fastModel : reviewConfig.model);
-const shouldCreatePr = reviewConfig.createPr && !flags.has("--no-pr");
 const allowReviewBranch = flags.has("--allow-review-branch");
 const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
 const runDir = path.join(".context", "review-runs", runId);
@@ -233,7 +190,6 @@ const sandboxSetupCommands = [
 ] as const;
 
 const stringify = (value: unknown) => JSON.stringify(value, null, 2);
-const reviewStandardsPathArg = shellEscape(path.join(reviewConfig.promptDir, "REVIEW_STANDARDS.md"));
 
 const writeJson = (fileName: string, value: unknown) =>
   writeFile(path.join(runDir, fileName), `${stringify(value)}\n`);
@@ -252,9 +208,6 @@ const getExecErrorMessage = (error: unknown) => {
   return String(error);
 };
 
-sandcastleEnv = parseEnvFile(path.resolve(reviewConfig.envPath));
-
-const resolveConfiguredSecret = (key: string) => sandcastleEnv[key] || process.env[key] || "";
 const hostCodexHome = process.env.CODEX_HOME
   ? path.resolve(process.env.CODEX_HOME)
   : path.join(homedir(), ".codex");
@@ -262,30 +215,8 @@ const codexAuthPath = path.join(hostCodexHome, "auth.json");
 const codexAuthJson = existsSync(codexAuthPath) ? readFileSync(codexAuthPath, "utf8") : undefined;
 codexAuthPayload = codexAuthJson ? Buffer.from(codexAuthJson).toString("base64") : "";
 sandboxStartupEnv = Object.fromEntries(
-  [...new Set([...Object.keys(sandcastleEnv), ...SENSITIVE_SANDBOX_ENV_KEYS])].map((key) => [key, ""]),
+  SENSITIVE_SANDBOX_ENV_KEYS.map((key) => [key, ""]),
 );
-hostGitHubCliEnv = {
-  ...process.env,
-  ...(resolveConfiguredSecret("GH_TOKEN") ? { GH_TOKEN: resolveConfiguredSecret("GH_TOKEN") } : {}),
-};
-
-const preflightGitHubCli = async () => {
-  try {
-    await execFile("gh", ["--version"], { env: hostGitHubCliEnv });
-  } catch (error) {
-    throw new Error(
-      `Host GitHub CLI is required to create the review PR. Install gh or run with --no-pr. ${getExecErrorMessage(error)}`,
-    );
-  }
-
-  try {
-    await execFile("gh", ["auth", "status", "--hostname", "github.com"], { env: hostGitHubCliEnv });
-  } catch (error) {
-    throw new Error(
-      `Host GitHub CLI is not authenticated for github.com. Authenticate gh on the host, set GH_TOKEN in ${reviewConfig.envPath}, or run with --no-pr. ${getExecErrorMessage(error)}`,
-    );
-  }
-};
 
 const createWritableGitMounts = async (sandboxBranch: string) => {
   const gitEntryPath = path.resolve(".git");
@@ -416,7 +347,7 @@ const runProfiledFindings = async ({
           BASE_REF: baseRef,
           HANDOFF: brief,
           REVIEW_PROFILE: profile,
-          REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+          REVIEW_STANDARDS: reviewStandards,
         },
       }),
   });
@@ -473,7 +404,7 @@ const runProfiledRereview = async ({
           VERDICTS_JSON: stringify(verdicts),
           FIX_SUMMARY_JSON: stringify(fixSummary),
           REREVIEW_PROFILE: profile,
-          REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+          REVIEW_STANDARDS: reviewStandards,
         },
       }),
   });
@@ -493,10 +424,13 @@ const runProfiledRereview = async ({
 await mkdir(runDir, { recursive: true });
 
 const brief = await readFile(path.resolve(briefPath), "utf8");
+const reviewStandards = await readFile(
+  path.resolve(path.join(reviewConfig.promptDir, "REVIEW_STANDARDS.md")),
+  "utf8",
+);
 await writeFile(path.join(runDir, "brief.md"), brief);
 const startingBranch = await execTrimmed("git", ["branch", "--show-current"]);
 const startingSha = await execTrimmed("git", ["rev-parse", "HEAD"]);
-const prBaseBranch = startingBranch || baseRef.replace(/^origin\//, "");
 
 if (startingBranch && isSandcastleReviewBranch(startingBranch) && !allowReviewBranch) {
   console.error(
@@ -520,7 +454,6 @@ console.log(
 );
 console.log(`Review profiles: ${reviewConfig.reviewProfiles.join(", ")}`);
 console.log(`Re-review profiles: ${reviewConfig.rereviewProfiles.join(", ")}`);
-console.log(`Create PR: ${shouldCreatePr ? `yes, into ${prBaseBranch}` : "no"}`);
 console.log(`Ledger: ${runDir}`);
 
 const runRecord: Record<string, unknown> = {
@@ -529,8 +462,6 @@ const runRecord: Record<string, unknown> = {
   baseRef,
   startingSha,
   startingBranch,
-  prBaseBranch,
-  createPr: shouldCreatePr,
   configPath,
   imageName: reviewConfig.imageName,
   installCommand: reviewConfig.installCommand,
@@ -630,7 +561,7 @@ try {
         BASE_REF: baseRef,
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
-        REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+        REVIEW_STANDARDS: reviewStandards,
       },
     });
 
@@ -696,7 +627,7 @@ try {
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
         VERDICTS_JSON: stringify(verdicts),
-        REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+        REVIEW_STANDARDS: reviewStandards,
       },
     });
     fixerCommitShas.push(...fixResult.commits.map((commit) => commit.sha));
@@ -820,8 +751,6 @@ try {
     const finalization = decideReviewFinalization({
       branchCreated,
       fixerCommitCount: fixerCommitShas.length,
-      shouldCreatePr,
-      finalStopReason: runRecord.finalStopReason as string,
       preservedWorktreePath,
     });
 
@@ -834,39 +763,6 @@ try {
     } else if (finalization.preserveBranch) {
       runRecord.preservedBranch = branch;
       runRecord.preservedCommits = fixerCommitShas;
-
-      if (finalization.createPullRequest) {
-        const baseSkipReason = await verifyRemoteBaseContainsSha({
-          branchName: prBaseBranch,
-          requiredSha: startingSha,
-          execFile,
-        });
-
-        if (baseSkipReason) {
-          runRecord.pullRequestSkipped = baseSkipReason;
-        } else {
-          try {
-            const prUrl = await createReviewPullRequest({
-              baseBranch: prBaseBranch,
-              headBranch: branch,
-              deps: {
-                execFile,
-                execTrimmed,
-                preflightGitHubCli,
-                hostGitHubCliEnv,
-                runDir,
-              },
-            });
-            runRecord.pullRequestUrl = prUrl;
-            console.log(`Pull request: ${prUrl}`);
-          } catch (error) {
-            runRecord.pullRequestError = error instanceof Error ? error.message : String(error);
-            console.error(`Pull request creation failed: ${runRecord.pullRequestError}`);
-          }
-        }
-      } else if (finalization.pullRequestSkipped) {
-        runRecord.pullRequestSkipped = finalization.pullRequestSkipped;
-      }
     }
   }
   await writeJson("run.json", runRecord);

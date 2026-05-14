@@ -59,7 +59,6 @@ const docker = await commandSucceeds("docker", ["--version"]);
 const dockerImage = docker
   ? await commandSucceeds("docker", ["image", "inspect", config.imageName])
   : false;
-const gh = config.createPr ? await commandSucceeds("gh", ["auth", "status", "--hostname", "github.com"]) : false;
 const codexHome = process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : path.join(homedir(), ".codex");
 const codexAuth = existsSync(path.join(codexHome, "auth.json"));
 const checks = buildDoctorChecks({
@@ -69,7 +68,6 @@ const checks = buildDoctorChecks({
     git,
     docker,
     dockerImage,
-    gh,
     codexAuth,
   },
 });

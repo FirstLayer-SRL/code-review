@@ -7,11 +7,13 @@ import { describe, expect, test } from "vitest";
 import {
   detectPackageManager,
   getBuildCommand,
+  getGeneratedGitignoreEntries,
   getGeneratedScripts,
   getInitCommand,
   getInstallCommand,
   getReviewCommand,
   getSandboxInstallCommand,
+  mergeGitignoreEntries,
 } from "./init-core.mjs";
 
 const withTempDir = (files: string[], run: (dir: string) => void) => {
@@ -49,6 +51,16 @@ describe("init command helpers", () => {
       "review:build": "sandcastle-review build-image",
       "review:clean": "sandcastle-review cleanup",
     });
+  });
+
+  test("generates local artifact ignore rules", () => {
+    expect(getGeneratedGitignoreEntries()).toEqual([".context/"]);
+    expect(mergeGitignoreEntries("dist/\n", getGeneratedGitignoreEntries())).toBe(
+      "dist/\n.context/\n",
+    );
+    expect(mergeGitignoreEntries(".context/*\n", getGeneratedGitignoreEntries())).toBe(
+      ".context/*\n",
+    );
   });
 
   test("generates package-manager-specific user commands", () => {

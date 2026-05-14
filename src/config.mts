@@ -8,7 +8,6 @@ export type ReviewConfig = {
   imageName: string;
   packageManager: string;
   installCommand: string;
-  createPr: boolean;
   model: string;
   fastModel: string;
   fastServiceTier: string;
@@ -16,7 +15,6 @@ export type ReviewConfig = {
   dockerfilePath: string;
   dockerBuildContext: string;
   codexCliVersion: string;
-  envPath: string;
   pnpmStoreHostPath: string;
   pnpmStorePath: string;
   maxCycles: number;
@@ -36,7 +34,6 @@ export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   packageManager: "pnpm",
   installCommand:
     "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
-  createPr: true,
   model: "gpt-5.5",
   fastModel: "gpt-5.5",
   fastServiceTier: "fast",
@@ -44,7 +41,6 @@ export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   dockerfilePath: path.join(PACKAGE_TEMPLATES_DIR, "Dockerfile"),
   dockerBuildContext: PACKAGE_TEMPLATES_DIR,
   codexCliVersion: "0.130.0",
-  envPath: ".context/sandcastle/.env",
   pnpmStoreHostPath: ".context/sandcastle/pnpm-store-linux",
   pnpmStorePath: "/.pnpm-store",
   maxCycles: 12,
@@ -76,24 +72,6 @@ const requireString = (
 
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`sandcastle config ${key} must be a non-empty string.`);
-  }
-
-  return value;
-};
-
-const requireBoolean = (
-  config: Record<string, unknown>,
-  key: keyof ReviewConfig,
-  defaults: ReviewConfig,
-) => {
-  const value = config[key];
-
-  if (value === undefined) {
-    return defaults[key] as boolean;
-  }
-
-  if (typeof value !== "boolean") {
-    throw new Error(`sandcastle config ${key} must be a boolean.`);
   }
 
   return value;
@@ -149,7 +127,6 @@ export const resolveReviewConfig = (rawConfig: unknown = {}): ReviewConfig => {
     imageName: requireString(rawConfig, "imageName", DEFAULT_REVIEW_CONFIG),
     packageManager: requireString(rawConfig, "packageManager", DEFAULT_REVIEW_CONFIG),
     installCommand: requireString(rawConfig, "installCommand", DEFAULT_REVIEW_CONFIG),
-    createPr: requireBoolean(rawConfig, "createPr", DEFAULT_REVIEW_CONFIG),
     model: requireString(rawConfig, "model", DEFAULT_REVIEW_CONFIG),
     fastModel: requireString(rawConfig, "fastModel", DEFAULT_REVIEW_CONFIG),
     fastServiceTier: requireString(rawConfig, "fastServiceTier", DEFAULT_REVIEW_CONFIG),
@@ -157,7 +134,6 @@ export const resolveReviewConfig = (rawConfig: unknown = {}): ReviewConfig => {
     dockerfilePath: requireString(rawConfig, "dockerfilePath", DEFAULT_REVIEW_CONFIG),
     dockerBuildContext: requireString(rawConfig, "dockerBuildContext", DEFAULT_REVIEW_CONFIG),
     codexCliVersion: requireString(rawConfig, "codexCliVersion", DEFAULT_REVIEW_CONFIG),
-    envPath: requireString(rawConfig, "envPath", DEFAULT_REVIEW_CONFIG),
     pnpmStoreHostPath: requireString(rawConfig, "pnpmStoreHostPath", DEFAULT_REVIEW_CONFIG),
     pnpmStorePath: requireString(rawConfig, "pnpmStorePath", DEFAULT_REVIEW_CONFIG),
     maxCycles: requirePositiveInteger(rawConfig, "maxCycles", DEFAULT_REVIEW_CONFIG),

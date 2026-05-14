@@ -10,7 +10,7 @@ const usage = [
   "",
   "Development:",
   "  pnpm dev -- init",
-  "  pnpm dev -- run --base origin/main --no-pr",
+  "  pnpm dev -- run --base origin/main",
 ].join("\n");
 
 const rawArgs = process.argv.slice(2);

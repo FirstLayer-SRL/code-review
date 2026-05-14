@@ -46,6 +46,29 @@ export const getGeneratedScripts = () => ({
   "review:clean": "sandcastle-review cleanup",
 });
 
+export const getGeneratedGitignoreEntries = () => [".context/"];
+
+const normalizesGitignoreEntry = (line: string, entry: string) => {
+  const normalizedLine = line.trim().replace(/^\//, "");
+  const normalizedEntry = entry.replace(/\/$/, "");
+
+  return (
+    normalizedLine === normalizedEntry ||
+    normalizedLine === `${normalizedEntry}/` ||
+    normalizedLine === `${normalizedEntry}/*`
+  );
+};
+
+export const mergeGitignoreEntries = (existing: string, entries: readonly string[]) => {
+  const lines = existing.split(/\r?\n/);
+  const merged = existing.endsWith("\n") || existing.length === 0 ? existing : `${existing}\n`;
+  const missing = entries.filter(
+    (entry) => !lines.some((line) => normalizesGitignoreEntry(line, entry)),
+  );
+
+  return missing.length === 0 ? existing : `${merged}${missing.join("\n")}\n`;
+};
+
 export const getInstallCommand = (packageManager: PackageManager) => {
   switch (packageManager) {
     case "npm":

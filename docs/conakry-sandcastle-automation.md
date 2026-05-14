@@ -13,7 +13,7 @@
 - The packaged Dockerfile checks whether `AGENT_GID` already exists before calling `groupmod`.
 - If the requested GID exists, the Dockerfile reuses it as the `agent` user's primary group.
 - If the requested GID does not exist, the Dockerfile keeps the default Sandcastle behavior and changes the `node` group to `AGENT_GID`.
-- `sandcastle-review run` adds a branch review pipeline that does not require GitHub issues.
+- `sandcastle-review run` adds a local branch review pipeline. It reviews git diffs directly and does not read GitHub issues or create GitHub PRs.
 - `pnpm review --base origin/staging` runs up to twelve automated cycles against the current branch by default, continuing until the final re-review gate is clean or a blocking condition is reached:
   - four parallel reviewer profiles (`security`, `correctness`, `tests`, `architecture`) emit structured findings with Codex `model_reasoning_effort="xhigh"` from isolated sidecar sandbox branches
   - the host aggregator deduplicates reviewer findings by fingerprint and records profile provenance before verification
@@ -29,7 +29,7 @@
 - Fast-inference mode is enabled with `pnpm review --fast`; this keeps the default model at `gpt-5.5` and passes Codex CLI `-c service_tier="fast"`. Use `--model` with `--fast` only when choosing another model that supports Codex fast service tiers.
 - Profiled reviewer and re-reviewer calls run in parallel on isolated sidecar branches under `sandcastle/pr-review-sidecar/<run-id>/...`. This follows the Sandcastle parallel-planner pattern: each parallel agent gets its own worktree/sandbox/branch, and the host aggregates JSON outputs instead of sharing one container.
 - Sidecar cleanup removes any registered sidecar worktree before deleting its branch, so interrupted or completed sidecar runs do not leave branches stuck as "used by worktree".
-- When the fixer creates commits, the pipeline preserves the temporary `sandcastle/pr-review/<run-id>` branch, pushes it to `origin`, and creates a GitHub PR back into the branch where the command started. Pass `--no-pr` for a local-only run.
+- When the fixer creates commits, the pipeline preserves the temporary `sandcastle/pr-review/<run-id>` branch and records the commit SHAs in the run ledger. Publishing or opening a PR is intentionally left to the human workflow outside this tool.
 - `pnpm review:clean` removes interrupted-run artifacts for the current workspace: Sandcastle Docker containers that bind-mount the workspace, Sandcastle-managed worktree directories, stale Git worktree metadata, and Sandcastle branches associated with this workspace when no worktree still uses them. It intentionally skips branches checked out by other workspaces; pass `--all-local` only when cleaning all local Sandcastle workspaces together. `--dry-run` reports the planned cleanup, and `--prune-ledgers` also removes `.context/review-runs/`.
 - Sandbox startup intentionally blanks configured env keys and runs checked setup commands after sandbox creation: `sandbox-setup-safe-directory` (`git config --global --add safe.directory /home/agent/workspace`) and `sandbox-setup-install` (`pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store`). A nonzero setup command fails before the completion signal and blocks the run as `verification_blocked`.
 - Docker sandboxes mount the host parent `.git` directory a second time inside `/home/agent/workspace/.context/sandcastle/sandbox-git` and overlay a sandbox-only `.git` file pointing at that workspace-local mount. This keeps `git add`/`git commit` writes inside Codex `workspace-write` permissions while still updating the host review branch.
@@ -39,7 +39,6 @@
 - Codex credentials are injected only when Codex runs: host `CODEX_HOME/auth.json` (or `~/.codex/auth.json`) is sent through stdin into a `0600` temporary file at sandbox `CODEX_HOME/auth.json`, and `OPENAI_API_KEY` is not injected into the sandbox. The runner avoids FIFO-based auth injection because Codex CLI `0.130.0` can start without attaching the bearer auth header when `auth.json` is served through a FIFO.
 - The generated Codex wrapper script is newline-separated instead of semicolon-joined so shell setup, auth file creation, Codex execution, status capture, and cleanup remain parseable as POSIX shell.
 - Codex runs with phase-specific sandbox modes: read-only for review, verify, and re-review; workspace-write only for the fixer.
-- GitHub PR creation runs on the host, preflights `gh`, and passes `GH_TOKEN` loaded from `.context/sandcastle/.env` when present. It does not auto-push the base branch; the remote base must already contain the local starting commit. Pass `--no-pr` when host GitHub CLI auth is not available.
 - The reviewer prompt now explicitly forbids Markdown outside the required tagged JSON response, and the host parser can recover simple Markdown findings if a reviewer still omits `<findings>` tags.
 - Reviewer, verifier, fixer, and re-review prompts no longer pre-expand the full branch patch. They include bounded branch context (`git status`, commit list, diff stat, changed file list, and largest file deltas) and instruct the agent to inspect targeted file-level diffs inside the sandbox with commands such as `git diff --find-renames <base>...HEAD -- <path>`.
 - Packaged `templates/REVIEW_STANDARDS.md` centralizes prompt-level review policy for reviewers, verifier, fixer, and re-reviewers.
@@ -51,8 +50,7 @@
 - Prompt policy keeps automated cycles focused on blocking issues: duplicate root causes, generic test gaps, advisory hardening, and operational preferences are treated as false positives unless they show a concrete failure or exploit path in the changed code.
 - Cycle state is persisted in `.context/review-runs/<run-id>/`, but later agents do not receive the entire historical transcript. Within a cycle, verifier/fixer/re-reviewer receive structured JSON findings, verdicts, and fix summaries. Across cycles, only unresolved findings from the previous re-review gate are carried forward into the next review aggregation, preventing remaining issues from disappearing without growing every prompt with all previous review text.
 - The runner refuses to start from generated `sandcastle/pr-review/**` or `sandcastle/pr-review-sidecar/**` branches by default, avoiding accidental review-on-review runs. Use `--allow-review-branch` only for intentional debugging of a preserved review branch.
-- Review PRs are only created for publishable terminal states (`clean`, `no_findings`, or `no_valid_findings`). Branches with remaining findings, verification blocks, or exhausted cycles stay preserved with a ledger but are not opened as ready review-fix PRs; skipped PR creation is printed in the terminal and recorded in `run.json`.
-- Temporary review branches are cleaned up when a run produces no fixer commits; if the fixer commits changes, the branch, commit SHAs, and PR URL or PR error are preserved in `run.json`.
+- Temporary review branches are cleaned up when a run produces no fixer commits; if the fixer commits changes, the branch and commit SHAs are preserved in `run.json`.
 
 ## Ledger
 

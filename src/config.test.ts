@@ -15,14 +15,12 @@ describe("resolveReviewConfig", () => {
       imageName: "sandcastle:review",
       installCommand:
         "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
-      createPr: true,
       model: "gpt-5.5",
       fastModel: "gpt-5.5",
       fastServiceTier: "fast",
       promptDir: PACKAGE_TEMPLATES_DIR,
       dockerfilePath: `${PACKAGE_TEMPLATES_DIR}/Dockerfile`,
       codexCliVersion: "0.130.0",
-      envPath: ".context/sandcastle/.env",
       pnpmStoreHostPath: ".context/sandcastle/pnpm-store-linux",
     });
   });
@@ -31,7 +29,6 @@ describe("resolveReviewConfig", () => {
     const config = resolveReviewConfig({
       baseRef: "origin/main",
       imageName: "sandcastle:review",
-      createPr: false,
       model: "gpt-5.4",
       promptDir: "review/prompts",
     });
@@ -39,7 +36,6 @@ describe("resolveReviewConfig", () => {
     expect(config).toMatchObject({
       baseRef: "origin/main",
       imageName: "sandcastle:review",
-      createPr: false,
       model: "gpt-5.4",
       promptDir: "review/prompts",
       fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
@@ -48,8 +44,8 @@ describe("resolveReviewConfig", () => {
   });
 
   test("rejects invalid scalar config values", () => {
-    expect(() => resolveReviewConfig({ createPr: "yes" })).toThrow(
-      "sandcastle config createPr must be a boolean.",
+    expect(() => resolveReviewConfig({ fastModel: "" })).toThrow(
+      "sandcastle config fastModel must be a non-empty string.",
     );
     expect(() => resolveReviewConfig({ baseRef: "" })).toThrow(
       "sandcastle config baseRef must be a non-empty string.",

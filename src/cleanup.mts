@@ -33,7 +33,7 @@ if (wantsHelp) {
   console.log(
     [
       "Usage:",
-      "  pnpm sandcastle:cleanup [--dry-run] [--all-local] [--prune-ledgers]",
+      "  sandcastle-review cleanup [--dry-run] [--all-local] [--prune-ledgers]",
       "",
       "Defaults to the current workspace only:",
       "  - removes Sandcastle Docker containers that bind-mount this workspace",

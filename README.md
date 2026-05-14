@@ -12,7 +12,7 @@ pnpm test
 pnpm dev -- init
 pnpm dev -- doctor
 pnpm dev -- build-image --dry-run
-pnpm dev -- run --base origin/main --no-pr
+pnpm dev -- run --base origin/main
 ```
 
 ## Run In A New Project
@@ -23,9 +23,9 @@ Install the package once in the project that should use Sandcastle review:
 pnpm add -D @ppucc/sandcastle-review
 ```
 
-Initialize the project. This writes clean package scripts and a small
-`sandcastle.config.mjs`; prompts and Dockerfile stay inside the installed npm
-package:
+Initialize the project. This writes clean package scripts, a small
+`sandcastle.config.mjs`, and a `.context/` ignore rule; prompts and Dockerfile
+stay inside the installed npm package:
 
 ```bash
 pnpm exec sandcastle-review init
@@ -41,12 +41,6 @@ Run a review against the base branch:
 
 ```bash
 pnpm review --base origin/main
-```
-
-For the first smoke test, avoid creating a PR:
-
-```bash
-pnpm review --base origin/main --no-pr
 ```
 
 Cleanup stays available through the generated script:
@@ -96,8 +90,7 @@ pnpm exec sandcastle-review init --no-wizard --base origin/main
 `sandcastle-review init` writes `sandcastle.config.mjs`. Without a config file,
 `run` keeps the default review settings, including `origin/main`,
 `sandcastle:review`, the pnpm install command, Codex model defaults, prompt
-and Dockerfile paths inside `node_modules/@ppucc/sandcastle-review`, and PR
-creation enabled.
+and Dockerfile paths inside `node_modules/@ppucc/sandcastle-review`.
 
 Project config can override:
 
@@ -107,7 +100,6 @@ export default {
   packageManager: "pnpm",
   installCommand:
     "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
-  createPr: true,
   model: "gpt-5.5",
   fastModel: "gpt-5.5",
   fastServiceTier: "fast",

@@ -10,10 +10,12 @@ import {
   PACKAGE_MANAGERS,
   detectPackageManager,
   getBuildCommand,
+  getGeneratedGitignoreEntries,
   getGeneratedScripts,
   getReviewCommand,
   getSandboxInstallCommand,
   isPackageManager,
+  mergeGitignoreEntries,
   type PackageManager,
 } from "./init-core.mjs";
 
@@ -180,6 +182,20 @@ const updatePackageJson = async () => {
   console.log("update package.json scripts");
 };
 
+const updateGitignore = async () => {
+  const gitignorePath = path.join(cwd, ".gitignore");
+  const existing = existsSync(gitignorePath) ? await readFile(gitignorePath, "utf8") : "";
+  const next = mergeGitignoreEntries(existing, getGeneratedGitignoreEntries());
+
+  if (next === existing) {
+    console.log("skip .gitignore (already ignores local review artifacts)");
+    return;
+  }
+
+  await writeFile(gitignorePath, next);
+  console.log("update .gitignore");
+};
+
 const configPath = path.join(cwd, "sandcastle.config.mjs");
 if (!existsSync(configPath) || force) {
   const config = {
@@ -187,7 +203,6 @@ if (!existsSync(configPath) || force) {
     imageName: "sandcastle:review",
     packageManager,
     installCommand: getSandboxInstallCommand(packageManager),
-    createPr: true,
     model: DEFAULT_REVIEW_CONFIG.model,
     fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
     fastServiceTier: DEFAULT_REVIEW_CONFIG.fastServiceTier,
@@ -207,6 +222,7 @@ if (!existsSync(configPath) || force) {
 }
 
 await updatePackageJson();
+await updateGitignore();
 
 console.log("");
 console.log("Next steps:");
@@ -237,8 +253,7 @@ if (canPrompt()) {
     }
 
     const baseRef = await askText(rl, "Base branch/ref for review", defaultBaseRef);
-    const createPr = await askYesNo(rl, "Create a PR if the review finishes cleanly?", false);
-    const reviewArgs = ["run", "--base", baseRef, ...(createPr ? [] : ["--no-pr"])];
+    const reviewArgs = ["run", "--base", baseRef];
 
     rl.pause();
     const reviewExitCode = await runCliCommand(reviewArgs);

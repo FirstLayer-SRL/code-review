@@ -16,7 +16,6 @@ describe("buildDoctorChecks", () => {
         git: true,
         docker: true,
         dockerImage: true,
-        gh: true,
         codexAuth: true,
       },
     });
@@ -37,7 +36,6 @@ describe("buildDoctorChecks", () => {
         git: true,
         docker: true,
         dockerImage: true,
-        gh: true,
         codexAuth: true,
       },
     });
@@ -47,8 +45,8 @@ describe("buildDoctorChecks", () => {
     });
   });
 
-  test("warns about GitHub CLI only when PR creation is enabled", () => {
-    const config = resolveReviewConfig({ createPr: false });
+  test("keeps doctor checks focused on local review requirements", () => {
+    const config = resolveReviewConfig();
     const checks = buildDoctorChecks({
       config,
       existingPaths: new Set(getRequiredReviewFiles(config)),
@@ -56,13 +54,16 @@ describe("buildDoctorChecks", () => {
         git: true,
         docker: true,
         dockerImage: true,
-        gh: false,
         codexAuth: true,
       },
     });
 
-    expect(checks.find((check) => check.name === "github cli")).toMatchObject({
-      status: "ok",
-    });
+    expect(checks.map((check) => check.name)).toEqual([
+      "git",
+      "docker",
+      "docker image",
+      "codex auth",
+      "review files",
+    ]);
   });
 });

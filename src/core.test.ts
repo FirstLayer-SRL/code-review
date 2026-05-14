@@ -13,7 +13,6 @@ import {
   buildCheckedSetupScript,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
-  createReviewPullRequest,
   createSandcastleWorktreeName,
   createSidecarBranchName,
   decideReviewFinalization,
@@ -27,7 +26,6 @@ import {
   isSandcastleWorktreePathForWorkspace,
   parseGitWorktrees,
   resolveParentGitDir,
-  verifyRemoteBaseContainsSha,
   withSidecarSandbox,
   validateVerifierVerdicts,
 } from "./core.mjs";
@@ -693,117 +691,6 @@ describe("writable sandbox git mounts", () => {
   });
 });
 
-describe("remote publish helpers", () => {
-  test("skips publication when the remote base branch is missing", async () => {
-    const execFile = vi.fn().mockRejectedValue(new Error("missing"));
-
-    await expect(
-      verifyRemoteBaseContainsSha({
-        branchName: "feature",
-        requiredSha: "abc123",
-        execFile,
-      }),
-    ).resolves.toContain("does not exist");
-    expect(execFile).toHaveBeenCalledWith("git", [
-      "ls-remote",
-      "--exit-code",
-      "--heads",
-      "origin",
-      "feature",
-    ]);
-  });
-
-  test("skips publication when the remote base does not contain the starting sha", async () => {
-    const execFile = vi
-      .fn()
-      .mockResolvedValueOnce({})
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error("not ancestor"));
-
-    await expect(
-      verifyRemoteBaseContainsSha({
-        branchName: "main",
-        requiredSha: "abc123",
-        execFile,
-      }),
-    ).resolves.toContain("does not contain starting commit abc123");
-    expect(execFile).toHaveBeenCalledWith("git", [
-      "fetch",
-      "origin",
-      "main:refs/remotes/origin/main",
-    ]);
-    expect(execFile).toHaveBeenCalledWith("git", [
-      "merge-base",
-      "--is-ancestor",
-      "abc123",
-      "origin/main",
-    ]);
-  });
-
-  test("creates a pull request after preflight and push", async () => {
-    const preflightGitHubCli = vi.fn().mockResolvedValue(undefined);
-    const execFile = vi.fn().mockResolvedValue({});
-    const execTrimmed = vi.fn().mockResolvedValue("https://github.com/org/repo/pull/1");
-
-    await expect(
-      createReviewPullRequest({
-        baseBranch: "main",
-        headBranch: "sandcastle/pr-review/run",
-        deps: {
-          execFile,
-          execTrimmed,
-          preflightGitHubCli,
-          hostGitHubCliEnv: { GH_TOKEN: "token" },
-          runDir: ".context/review-runs/run",
-        },
-      }),
-    ).resolves.toBe("https://github.com/org/repo/pull/1");
-    expect(preflightGitHubCli).toHaveBeenCalledOnce();
-    expect(execFile).toHaveBeenCalledWith("gh", ["auth", "setup-git", "--hostname", "github.com"], {
-      env: { GH_TOKEN: "token" },
-    });
-    expect(execFile).toHaveBeenCalledWith("git", [
-      "push",
-      "-u",
-      "origin",
-      "sandcastle/pr-review/run:sandcastle/pr-review/run",
-    ], { env: { GH_TOKEN: "token" } });
-    expect(execTrimmed).toHaveBeenCalledWith(
-      "gh",
-      expect.arrayContaining(["pr", "create", "--base", "main"]),
-      { env: { GH_TOKEN: "token" } },
-    );
-  });
-
-  test("returns an existing pull request URL when gh create reports one already exists", async () => {
-    const error = new Error("already exists") as Error & { stderr: string };
-    error.stderr = "a pull request for branch already exists";
-    const execTrimmed = vi
-      .fn()
-      .mockRejectedValueOnce(error)
-      .mockResolvedValueOnce("https://github.com/org/repo/pull/2");
-
-    await expect(
-      createReviewPullRequest({
-        baseBranch: "main",
-        headBranch: "review",
-        deps: {
-          execFile: vi.fn().mockResolvedValue({}),
-          execTrimmed,
-          preflightGitHubCli: vi.fn().mockResolvedValue(undefined),
-          hostGitHubCliEnv: {},
-          runDir: "run",
-        },
-      }),
-    ).resolves.toBe("https://github.com/org/repo/pull/2");
-    expect(execTrimmed).toHaveBeenLastCalledWith(
-      "gh",
-      expect.arrayContaining(["pr", "list", "--head", "review", "--base", "main"]),
-      { env: {} },
-    );
-  });
-});
-
 describe("withSidecarSandbox", () => {
   test("parses git worktree porcelain output for cleanup decisions", () => {
     const worktrees = parseGitWorktrees(
@@ -1011,7 +898,7 @@ describe("review prompt diff context", () => {
 
     expect(prompt).not.toMatch(/^!`git diff --find-renames \{\{BASE_REF\}\}\.\.\.HEAD`$/m);
     expect(prompt).not.toContain("cat .sandcastle/REVIEW_STANDARDS.md");
-    expect(prompt).toContain("cat {{REVIEW_STANDARDS_PATH}}");
+    expect(prompt).toContain("{{REVIEW_STANDARDS}}");
     expect(prompt).toContain("git diff --name-status --find-renames {{BASE_REF}}...HEAD");
     expect(prompt).toContain("git diff --numstat {{BASE_REF}}...HEAD | sort -nr | head -n 80");
     expect(prompt).toContain("git diff --find-renames {{BASE_REF}}...HEAD -- path/to/file.ts");
@@ -1049,77 +936,35 @@ describe("decideReviewFinalization", () => {
       decideReviewFinalization({
         branchCreated: true,
         fixerCommitCount: 0,
-        shouldCreatePr: true,
-        finalStopReason: "no_findings",
       }),
     ).toMatchObject({
       deleteBranch: true,
       preserveBranch: false,
-      createPullRequest: false,
     });
   });
 
-  test("publishes only publishable stop reasons with fixer commits", () => {
+  test("preserves local review branches when fixer commits were produced", () => {
     expect(
       decideReviewFinalization({
         branchCreated: true,
         fixerCommitCount: 1,
-        shouldCreatePr: true,
-        finalStopReason: "clean",
       }),
     ).toMatchObject({
       deleteBranch: false,
       preserveBranch: true,
-      createPullRequest: true,
     });
   });
 
-  test("preserves but does not publish blocked states", () => {
+  test("preserves dirty preserved worktrees", () => {
     expect(
       decideReviewFinalization({
         branchCreated: true,
         fixerCommitCount: 1,
-        shouldCreatePr: true,
-        finalStopReason: "verification_blocked",
-      }),
-    ).toMatchObject({
-      deleteBranch: false,
-      preserveBranch: true,
-      createPullRequest: false,
-      pullRequestSkipped: "Not publishing unresolved review branch with stop reason verification_blocked",
-    });
-  });
-
-  test("preserves but does not publish dirty preserved worktrees", () => {
-    expect(
-      decideReviewFinalization({
-        branchCreated: true,
-        fixerCommitCount: 1,
-        shouldCreatePr: true,
-        finalStopReason: "clean",
         preservedWorktreePath: ".sandcastle/worktrees/review",
       }),
     ).toMatchObject({
       deleteBranch: false,
       preserveBranch: true,
-      createPullRequest: false,
-      pullRequestSkipped:
-        "Not publishing review branch because the sandbox preserved a dirty worktree at .sandcastle/worktrees/review",
-    });
-  });
-
-  test("preserves without publishing when PR creation is disabled", () => {
-    expect(
-      decideReviewFinalization({
-        branchCreated: true,
-        fixerCommitCount: 1,
-        shouldCreatePr: false,
-        finalStopReason: "clean",
-      }),
-    ).toMatchObject({
-      deleteBranch: false,
-      preserveBranch: true,
-      createPullRequest: false,
     });
   });
 });
