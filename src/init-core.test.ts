@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 import {
   detectPackageManager,
   getBuildCommand,
+  getBuildCommandForPackageManager,
   getGeneratedGitignoreEntries,
   getGeneratedScripts,
   getInitCommand,
@@ -96,6 +97,11 @@ describe("init command helpers", () => {
     expect(getReviewCommand("npm", "origin/main")).toBe(
       "npm run review -- --base origin/main",
     );
+  });
+
+  test("falls back to direct review image builds for custom package managers", () => {
+    expect(getBuildCommandForPackageManager("pnpm")).toBe("pnpm review:build");
+    expect(getBuildCommandForPackageManager("custompm")).toBe("review build-image");
   });
 
   test("generates sandbox install commands", () => {

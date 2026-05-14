@@ -42,6 +42,7 @@ import {
   loadReviewConfig,
   type ReviewRunner,
 } from "./config.mjs";
+import { getBuildCommandForPackageManager, isPackageManager } from "./init-core.mjs";
 
 const execFile = promisify(execFileWithCallback);
 const BLOCKED_SANDBOX_ENV_KEYS = ["ANTHROPIC_API_KEY", "GH_TOKEN", "OPENAI_API_KEY"] as const;
@@ -233,6 +234,15 @@ const execTrimmed = async (command: string, args: string[], options?: { env?: No
   return String(stdout).trim();
 };
 
+const commandSucceeds = async (command: string, args: string[]) => {
+  try {
+    await execFile(command, args);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const getExecErrorMessage = (error: unknown) => {
   if (error instanceof Error) {
     return error.message;
@@ -240,6 +250,74 @@ const getExecErrorMessage = (error: unknown) => {
 
   return String(error);
 };
+
+const getDirectBuildCommand = () => {
+  const explicitConfigPath = flags.get("--config");
+
+  if (!explicitConfigPath) {
+    return getBuildCommandForPackageManager(reviewConfig.packageManager);
+  }
+
+  const configArg = `--config ${shellEscape(explicitConfigPath)}`;
+
+  if (!isPackageManager(reviewConfig.packageManager)) {
+    return `review build-image ${configArg}`;
+  }
+
+  switch (reviewConfig.packageManager) {
+    case "npm":
+      return `npm exec -- review build-image ${configArg}`;
+    case "bun":
+      return `bunx review build-image ${configArg}`;
+    case "pnpm":
+      return `pnpm exec review build-image ${configArg}`;
+  }
+};
+
+const assertDockerImageAvailable = async () => {
+  const dockerAvailable = await commandSucceeds("docker", ["--version"]);
+
+  if (!dockerAvailable) {
+    console.error(
+      [
+        "Docker is required for review sandboxes, but `docker --version` failed.",
+        "Start Docker Desktop or install Docker, then rerun review.",
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+
+  const dockerDaemonAvailable = await commandSucceeds("docker", ["info"]);
+
+  if (!dockerDaemonAvailable) {
+    console.error(
+      [
+        "Docker is installed, but the Docker daemon is not reachable.",
+        "Start Docker Desktop or fix Docker daemon access, then rerun review.",
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+
+  const dockerImageAvailable = await commandSucceeds("docker", [
+    "image",
+    "inspect",
+    reviewConfig.imageName,
+  ]);
+
+  if (!dockerImageAvailable) {
+    console.error(
+      [
+        `Docker image ${reviewConfig.imageName} was not found locally.`,
+        "Build it first with:",
+        `  ${getDirectBuildCommand()}`,
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+};
+
+await assertDockerImageAvailable();
 
 const hostCodexHome = process.env.CODEX_HOME
   ? path.resolve(process.env.CODEX_HOME)

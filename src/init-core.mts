@@ -108,6 +108,9 @@ export const getBuildCommand = (packageManager: PackageManager) => {
   }
 };
 
+export const getBuildCommandForPackageManager = (packageManager: string) =>
+  isPackageManager(packageManager) ? getBuildCommand(packageManager) : "review build-image";
+
 export const getReviewCommand = (packageManager: PackageManager, baseRef: string) => {
   switch (packageManager) {
     case "npm":
