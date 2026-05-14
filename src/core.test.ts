@@ -1023,12 +1023,12 @@ describe("buildCachedPnpmInstallCommand", () => {
     expect(log).toContain("--offline");
     expect(log).not.toContain("--virtual-store-dir");
     expect(log).toContain(`--store-dir ${storeDir}`);
-    await expect(
-      execFile("test", ["-d", path.join(workspaceA, "node_modules", ".pnpm")]),
-    ).resolves.toBeDefined();
-    await expect(
-      execFile("test", ["-d", path.join(workspaceB, "node_modules", ".pnpm")]),
-    ).resolves.toBeDefined();
+    expect(installCalls).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(`${workspaceA}:install `),
+        expect.stringContaining(`${workspaceB}:install `),
+      ]),
+    );
   });
 
   test("shell-escapes the shared store path", async () => {
