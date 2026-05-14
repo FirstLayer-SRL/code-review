@@ -41,6 +41,16 @@ This pipeline must not require human intervention. Use `verification_blocked` on
 {{FIX_SUMMARY_JSON}}
 ```
 
+# Prior Cycle Context
+
+Use this machine-readable memory to avoid re-review noise:
+
+```json
+{{PRIOR_CYCLE_CONTEXT_JSON}}
+```
+
+Verify the current cycle's valid findings first. Do not re-open prior `resolvedFingerprints`, `alreadyFixedFingerprints`, or `falsePositiveFingerprints` unless the current fix concretely regressed them.
+
 # Current Branch Context
 
 ## Status

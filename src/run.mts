@@ -15,6 +15,7 @@ import {
   assertValidFindingsOutput,
   assertValidRereviewOutput,
   buildCheckedSetupScript,
+  buildCyclePromptContext,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
@@ -27,6 +28,7 @@ import {
   withSidecarSandbox,
   type CodexEffort,
   type CodexSandboxMode,
+  type CyclePromptContext,
   type Finding,
   type FindingsOutput,
   type FixSummary,
@@ -219,6 +221,12 @@ const sandboxSetupCommands = [
 ] as const;
 
 const stringify = (value: unknown) => JSON.stringify(value, null, 2);
+let cyclePromptContexts: CyclePromptContext[] = [];
+
+const buildPriorCycleContextJson = () =>
+  stringify({
+    priorCycles: cyclePromptContexts,
+  });
 
 const writeJson = (fileName: string, value: unknown) =>
   writeFile(path.join(runDir, fileName), `${stringify(value)}\n`);
@@ -483,6 +491,7 @@ const runProfiledFindings = async ({
           HANDOFF: brief,
           REVIEW_PROFILE: profile,
           REVIEW_STANDARDS: reviewStandards,
+          PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
         },
       }),
   });
@@ -541,6 +550,7 @@ const runProfiledRereview = async ({
           FIX_SUMMARY_JSON: stringify(fixSummary),
           REREVIEW_PROFILE: profile,
           REVIEW_STANDARDS: reviewStandards,
+          PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
         },
       }),
   });
@@ -701,6 +711,7 @@ try {
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
         REVIEW_STANDARDS: reviewStandards,
+        PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
       },
     });
 
@@ -745,10 +756,13 @@ try {
 
     if (validFingerprints.size === 0) {
       console.log("Verifier found no valid findings. Stopping.");
+      const cyclePromptContext = buildCyclePromptContext({ cycle, findings, verdicts });
+      cyclePromptContexts = [...cyclePromptContexts, cyclePromptContext];
       (runRecord.cycles as unknown[]).push({
         cycle,
         findings,
         verdicts,
+        cyclePromptContext,
         stopReason: "no_valid_findings",
       });
       finalStopReason = "no_valid_findings";
@@ -768,6 +782,7 @@ try {
         FINDINGS_JSON: stringify(findings),
         VERDICTS_JSON: stringify(verdicts),
         REVIEW_STANDARDS: reviewStandards,
+        PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
       },
     });
     fixerCommitShas.push(...fixResult.commits.map((commit) => commit.sha));
@@ -828,6 +843,14 @@ try {
 
     rereview = aggregateRereviews(rereviewOutputs);
     await writeJson(`cycle-${cycle}-aggregated-rereview.json`, rereview);
+    const cyclePromptContext = buildCyclePromptContext({
+      cycle,
+      findings,
+      verdicts,
+      fixSummary,
+      rereview,
+    });
+    cyclePromptContexts = [...cyclePromptContexts, cyclePromptContext];
 
     if (rereviewErrors.length > 0) {
       console.log("One or more re-review profiles failed. Stopping.");
@@ -841,6 +864,7 @@ try {
         rereviewOutputs,
         rereviewErrors,
         rereview,
+        cyclePromptContext,
         commits: fixResult.commits,
         stopReason: "verification_blocked",
       });
@@ -856,6 +880,7 @@ try {
       fixSummary,
       rereviewOutputs,
       rereview,
+      cyclePromptContext,
       commits: fixResult.commits,
     });
 

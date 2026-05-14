@@ -25,6 +25,16 @@ Do not broaden scope into advisory hardening, generic test coverage, or refactor
 {{VERDICTS_JSON}}
 ```
 
+# Prior Cycle Context
+
+Use this machine-readable memory to avoid re-fixing stale or duplicate issues:
+
+```json
+{{PRIOR_CYCLE_CONTEXT_JSON}}
+```
+
+Only fix findings that the current verifier marked `valid`. Prior cycle context is provided so you can recognize duplicate/stale symptoms and keep the patch narrowly focused.
+
 # Current Branch Context
 
 ## Status

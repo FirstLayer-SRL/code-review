@@ -64,6 +64,32 @@ export type FixerCommit = {
   sha: string;
 };
 
+export type PromptFindingSummary = {
+  fingerprint: string;
+  severity: string;
+  title: string;
+  affectedFiles: string[];
+};
+
+export type CyclePromptContext = {
+  cycle: number;
+  validFindings: PromptFindingSummary[];
+  fixedFingerprints: string[];
+  skippedFingerprints: string[];
+  resolvedFingerprints: string[];
+  remainingFindings: PromptFindingSummary[];
+  alreadyFixedFingerprints: string[];
+  falsePositiveFingerprints: string[];
+};
+
+export type BuildCyclePromptContextInput = {
+  cycle: number;
+  findings: FindingsOutput;
+  verdicts: VerdictsOutput;
+  fixSummary?: FixSummary;
+  rereview?: RereviewOutput;
+};
+
 export type ProfiledOutput<T> = {
   profile: string;
   branch?: string;
@@ -720,6 +746,57 @@ export const validateFixerCommitContract = (
   }
 
   return [];
+};
+
+const summarizeFindingForPrompt = (finding: Finding): PromptFindingSummary => ({
+  fingerprint: finding.fingerprint,
+  severity: finding.severity,
+  title: finding.title,
+  affectedFiles: finding.affectedFiles,
+});
+
+const getVerdictEntries = (verdicts: VerdictsOutput): Verdict[] =>
+  Array.isArray(verdicts.verdicts)
+    ? verdicts.verdicts.filter((verdict): verdict is Verdict => isRecord(verdict))
+    : [];
+
+export const buildCyclePromptContext = ({
+  cycle,
+  findings,
+  verdicts,
+  fixSummary,
+  rereview,
+}: BuildCyclePromptContextInput): CyclePromptContext => {
+  const findingsByFingerprint = new Map(
+    (findings.findings ?? []).map((finding) => [finding.fingerprint, finding]),
+  );
+  const verdictEntries = getVerdictEntries(verdicts);
+  const validFingerprints = verdictEntries
+    .filter((verdict) => verdict.verdict === "valid")
+    .map((verdict) => verdict.fingerprint);
+  const remainingFingerprints = new Set(
+    (rereview?.remainingFindings ?? []).map((finding) => finding.fingerprint),
+  );
+
+  return {
+    cycle,
+    validFindings: validFingerprints
+      .map((fingerprint) => findingsByFingerprint.get(fingerprint))
+      .filter((finding): finding is Finding => finding !== undefined)
+      .map(summarizeFindingForPrompt),
+    fixedFingerprints: fixSummary?.fixedFingerprints ?? [],
+    skippedFingerprints: fixSummary?.skippedFingerprints.map((skipped) => skipped.fingerprint) ?? [],
+    resolvedFingerprints: validFingerprints.filter(
+      (fingerprint) => fixSummary?.fixedFingerprints.includes(fingerprint) && !remainingFingerprints.has(fingerprint),
+    ),
+    remainingFindings: (rereview?.remainingFindings ?? []).map(summarizeFindingForPrompt),
+    alreadyFixedFingerprints: verdictEntries
+      .filter((verdict) => verdict.verdict === "already_fixed")
+      .map((verdict) => verdict.fingerprint),
+    falsePositiveFingerprints: verdictEntries
+      .filter((verdict) => verdict.verdict === "false_positive")
+      .map((verdict) => verdict.fingerprint),
+  };
 };
 
 export const validateRereviewOutput = (output: unknown, label = "Re-review output") => {
