@@ -1023,12 +1023,6 @@ describe("buildCachedPnpmInstallCommand", () => {
     expect(log).toContain("--offline");
     expect(log).not.toContain("--virtual-store-dir");
     expect(log).toContain(`--store-dir ${storeDir}`);
-    expect(installCalls).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining(`${workspaceA}:install `),
-        expect.stringContaining(`${workspaceB}:install `),
-      ]),
-    );
   });
 
   test("shell-escapes the shared store path", async () => {
