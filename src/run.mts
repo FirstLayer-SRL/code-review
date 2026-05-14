@@ -14,6 +14,7 @@ import {
   assertValidFixSummaryOutput,
   assertValidFindingsOutput,
   assertValidRereviewOutput,
+  buildCachedPnpmInstallCommand,
   buildCheckedSetupScript,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
@@ -201,14 +202,21 @@ const runDir = path.join(".context", "review-runs", runId);
 const branch = `review/run/${runId}`;
 const SANDBOX_PNPM_STORE_HOST_PATH = path.resolve(reviewConfig.pnpmStoreHostPath);
 const SANDBOX_PNPM_STORE_PATH = reviewConfig.pnpmStorePath;
+const usesDefaultCachedPnpmInstall =
+  reviewConfig.packageManager === "pnpm" &&
+  reviewConfig.installCommand === DEFAULT_REVIEW_CONFIG.installCommand;
+const sandboxInstallCommand = usesDefaultCachedPnpmInstall
+  ? buildCachedPnpmInstallCommand({
+      storePath: SANDBOX_PNPM_STORE_PATH,
+    })
+  : reviewConfig.installCommand;
 const sandboxSetupCommands = [
   {
-    name: "sandbox-setup-safe-directory",
-    command: "git config --global --add safe.directory /home/agent/workspace",
-  },
-  {
-    name: "sandbox-setup-install",
-    command: reviewConfig.installCommand,
+    name: "sandbox-setup",
+    command: [
+      "git config --global --add safe.directory /home/agent/workspace",
+      sandboxInstallCommand,
+    ].join("\n"),
   },
 ] as const;
 
@@ -594,7 +602,8 @@ const runRecord: Record<string, unknown> = {
   startingBranch,
   configPath,
   imageName: reviewConfig.imageName,
-  installCommand: reviewConfig.installCommand,
+  installCommand: sandboxInstallCommand,
+  configuredInstallCommand: reviewConfig.installCommand,
   promptDir: reviewConfig.promptDir,
   agent: selectedRunner,
   model: reviewAgentModel,

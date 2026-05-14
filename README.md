@@ -108,6 +108,7 @@ export default {
   fastModel: "gpt-5.5",
   claudeModel: "claude-opus-4-6",
   fastServiceTier: "fast",
+  pnpmStoreHostPath: ".context/review/pnpm-store-linux",
   // Optional overrides. By default these come from the installed npm package.
   promptDir: "review/prompts",
   dockerfilePath: "review/Dockerfile",
