@@ -35,7 +35,7 @@ export const PACKAGE_TEMPLATES_DIR = path.join(packageRoot, "templates");
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   baseRef: "origin/main",
   runner: "codex",
-  imageName: "sandcastle:review",
+  imageName: "review:runner",
   packageManager: "pnpm",
   installCommand:
     "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
@@ -48,7 +48,7 @@ export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   dockerBuildContext: PACKAGE_TEMPLATES_DIR,
   codexCliVersion: "0.130.0",
   claudeCodeVersion: "latest",
-  pnpmStoreHostPath: ".context/sandcastle/pnpm-store-linux",
+  pnpmStoreHostPath: ".context/review/pnpm-store-linux",
   pnpmStorePath: "/.pnpm-store",
   maxCycles: 12,
   reviewProfiles: ["security", "correctness", "tests", "architecture"],
@@ -56,11 +56,11 @@ export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
 };
 
 const CONFIG_FILE_NAMES = [
-  "sandcastle.config.mjs",
-  "sandcastle.config.js",
-  "sandcastle.config.cjs",
-  "sandcastle.config.json",
-  "sandcastle.config.ts",
+  "review.config.mjs",
+  "review.config.js",
+  "review.config.cjs",
+  "review.config.json",
+  "review.config.ts",
 ] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -78,7 +78,7 @@ const requireString = (
   }
 
   if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`sandcastle config ${key} must be a non-empty string.`);
+    throw new Error(`review config ${key} must be a non-empty string.`);
   }
 
   return value;
@@ -96,7 +96,7 @@ const requirePositiveInteger = (
   }
 
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new Error(`sandcastle config ${key} must be a positive integer.`);
+    throw new Error(`review config ${key} must be a positive integer.`);
   }
 
   return value;
@@ -118,7 +118,7 @@ const requireStringArray = (
     value.length === 0 ||
     !value.every((entry) => typeof entry === "string" && entry.length > 0)
   ) {
-    throw new Error(`sandcastle config ${key} must be a non-empty string array.`);
+    throw new Error(`review config ${key} must be a non-empty string array.`);
   }
 
   return [...value];
@@ -139,7 +139,7 @@ const requireReviewRunner = (
   }
 
   if (typeof value !== "string" || !isReviewRunner(value)) {
-    throw new Error(`sandcastle config ${key} must be one of codex, claude-code.`);
+    throw new Error(`review config ${key} must be one of codex, claude-code.`);
   }
 
   return value;
@@ -147,7 +147,7 @@ const requireReviewRunner = (
 
 export const resolveReviewConfig = (rawConfig: unknown = {}): ReviewConfig => {
   if (!isRecord(rawConfig)) {
-    throw new Error("sandcastle config must export an object.");
+    throw new Error("review config must export an object.");
   }
 
   return {
@@ -177,7 +177,7 @@ const resolveConfigPath = (cwd: string, explicitConfigPath?: string) => {
   if (explicitConfigPath) {
     const configPath = path.resolve(cwd, explicitConfigPath);
     if (!existsSync(configPath)) {
-      throw new Error(`sandcastle config file not found: ${explicitConfigPath}`);
+      throw new Error(`review config file not found: ${explicitConfigPath}`);
     }
 
     return configPath;

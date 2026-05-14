@@ -140,7 +140,7 @@ const ALLOWED_REREVIEW_STOP_REASONS = new Set([
 ]);
 const ALLOWED_FIX_VERIFICATION_RESULTS = new Set(["passed", "failed", "not_run"]);
 export const SANDBOX_REPO_DIR = "/home/agent/workspace";
-export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.context/sandcastle/sandbox-git`;
+export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.context/review/sandbox-git`;
 export const DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES = [
   "*KEY*",
   "*SECRET*",
@@ -162,7 +162,7 @@ const getSeverityRank = (severity: string | undefined) =>
 
 export const shellEscape = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
 
-export const createSandcastleWorktreeName = (branchName: string) =>
+export const createReviewWorktreeName = (branchName: string) =>
   branchName.replace(/\//g, "-");
 
 export const resolveParentGitDir = ({
@@ -251,8 +251,8 @@ export const buildCodexPrintCommand = ({
     configFlags.trimStart();
   const setupAndRun = [
     "IFS= read -r codex_auth_b64",
-    "if [ -z \"$codex_auth_b64\" ]; then echo 'Missing host Codex auth; run codex login on the host before Sandcastle review.' >&2; exit 1; fi",
-    "codex_home=$(mktemp -d /tmp/sandcastle-codex-home.XXXXXX)",
+    "if [ -z \"$codex_auth_b64\" ]; then echo 'Missing host Codex auth; run codex login on the host before review.' >&2; exit 1; fi",
+    "codex_home=$(mktemp -d /tmp/review-codex-home.XXXXXX)",
     "cleanup() { rm -rf \"$codex_home\"; }",
     "trap cleanup EXIT HUP INT TERM",
     "printf %s \"$codex_auth_b64\" | base64 -d > \"$codex_home/auth.json\"",
@@ -312,7 +312,7 @@ export const isPathInsideDirectory = (candidatePath: string, parentPath: string)
   );
 };
 
-export const isSandcastleWorktreePathForWorkspace = (
+export const isReviewRuntimeWorktreePathForWorkspace = (
   candidatePath: string,
   workspaceRoot: string,
 ) =>
@@ -329,9 +329,9 @@ export const isBranchCheckedOutInWorktrees = (
 export const findWorktreePathForBranch = (porcelain: string, branchName: string) =>
   parseGitWorktrees(porcelain).find((worktree) => worktree.branch === branchName)?.path;
 
-export const isSandcastleReviewBranch = (branchName: string) =>
-  branchName.startsWith("sandcastle/pr-review/") ||
-  branchName.startsWith("sandcastle/pr-review-sidecar/");
+export const isReviewBranch = (branchName: string) =>
+  branchName.startsWith("review/run/") ||
+  branchName.startsWith("review/sidecar/");
 
 const preferFinding = (current: Finding, next: Finding) => {
   const currentRank = getSeverityRank(current.severity);
@@ -910,7 +910,7 @@ export const createSidecarBranchName = ({
   cycle: number;
   phase: "review" | "rereview";
   profile: string;
-}) => `sandcastle/pr-review-sidecar/${runId}/${phase}-${cycle}-${profile}`;
+}) => `review/sidecar/${runId}/${phase}-${cycle}-${profile}`;
 
 export const withSidecarSandbox = async <TResult, TSandbox extends SidecarSandboxHandle>({
   sourceRef,

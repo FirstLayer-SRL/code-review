@@ -1,14 +1,14 @@
 {
-  "name": "@ppucc/sandcastle-review",
+  "name": "@ppucc/review",
   "version": "0.1.3",
   "type": "module",
-  "description": "Reusable Sandcastle/Codex PR review workflow CLI.",
+  "description": "Reusable Codex/Claude Code review workflow CLI.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/FirstLayer-SRL/code-review.git"
   },
   "bin": {
-    "sandcastle-review": "dist/cli.mjs"
+    "review": "dist/cli.mjs"
   },
   "files": [
     "dist",

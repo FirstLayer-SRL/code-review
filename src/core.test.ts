@@ -13,7 +13,7 @@ import {
   buildCheckedSetupScript,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
-  createSandcastleWorktreeName,
+  createReviewWorktreeName,
   createSidecarBranchName,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
@@ -22,8 +22,8 @@ import {
   findWorktreePathForBranch,
   isBranchCheckedOutInWorktrees,
   isPathInsideDirectory,
-  isSandcastleReviewBranch,
-  isSandcastleWorktreePathForWorkspace,
+  isReviewBranch,
+  isReviewRuntimeWorktreePathForWorkspace,
   parseGitWorktrees,
   resolveParentGitDir,
   withSidecarSandbox,
@@ -620,13 +620,13 @@ describe("buildCodexPrintCommand", () => {
 });
 
 describe("writable sandbox git mounts", () => {
-  test("derives Sandcastle worktree names the same way as Sandcastle 0.5.10", () => {
-    expect(createSandcastleWorktreeName("sandcastle/pr-review/run-1")).toBe(
-      "sandcastle-pr-review-run-1",
+  test("derives review worktree names for the runtime worktree provider", () => {
+    expect(createReviewWorktreeName("review/run/run-1")).toBe(
+      "review-run-run-1",
     );
     expect(
-      createSandcastleWorktreeName("sandcastle/pr-review-sidecar/run-1/review-1-tests"),
-    ).toBe("sandcastle-pr-review-sidecar-run-1-review-1-tests");
+      createReviewWorktreeName("review/sidecar/run-1/review-1-tests"),
+    ).toBe("review-sidecar-run-1-review-1-tests");
   });
 
   test("resolves the parent git directory from a worktree gitdir file", () => {
@@ -634,7 +634,7 @@ describe("writable sandbox git mounts", () => {
       resolveParentGitDir({
         gitEntryPath: "/repo/worktree/.git",
         gitEntryType: "file",
-        gitEntryContent: "gitdir: /repo/.git/worktrees/sandcastle-pr-review-run\n",
+        gitEntryContent: "gitdir: /repo/.git/worktrees/review-run-run\n",
       }),
     ).toBe("/repo/.git");
   });
@@ -645,16 +645,16 @@ describe("writable sandbox git mounts", () => {
       gitEntryType: "file",
       gitEntryContent: "gitdir: /repo/.git/worktrees/conakry\n",
       sandboxGitFileHostPath: "/repo/worktree/.context/review-runs/run/sandbox.git",
-      worktreeName: "sandcastle-pr-review-run",
+      worktreeName: "review-run-run",
     });
 
     expect(plan.gitFileContent).toBe(
-      "gitdir: /home/agent/workspace/.context/sandcastle/sandbox-git/worktrees/sandcastle-pr-review-run\n",
+      "gitdir: /home/agent/workspace/.context/review/sandbox-git/worktrees/review-run-run\n",
     );
     expect(plan.mounts).toEqual([
       {
         hostPath: "/repo/.git",
-        sandboxPath: "/home/agent/workspace/.context/sandcastle/sandbox-git",
+        sandboxPath: "/home/agent/workspace/.context/review/sandbox-git",
       },
       {
         hostPath: "/repo/worktree/.context/review-runs/run/sandbox.git",
@@ -669,12 +669,12 @@ describe("writable sandbox git mounts", () => {
       gitEntryPath: "/repo/.git",
       gitEntryType: "directory",
       sandboxGitFileHostPath: "/repo/.context/review-runs/run/sandbox.git",
-      worktreeName: "sandcastle-pr-review-run",
+      worktreeName: "review-run-run",
     });
 
     expect(plan.mounts[0]).toEqual({
       hostPath: "/repo/.git",
-      sandboxPath: "/home/agent/workspace/.context/sandcastle/sandbox-git",
+      sandboxPath: "/home/agent/workspace/.context/review/sandbox-git",
     });
   });
 
@@ -685,7 +685,7 @@ describe("writable sandbox git mounts", () => {
         gitEntryType: "file",
         gitEntryContent: "not a gitdir",
         sandboxGitFileHostPath: "/repo/worktree/.context/review-runs/run/sandbox.git",
-        worktreeName: "sandcastle-pr-review-run",
+        worktreeName: "review-run-run",
       }),
     ).toThrow("Cannot build writable git mounts");
   });
@@ -701,7 +701,7 @@ describe("withSidecarSandbox", () => {
         "",
         "worktree /repo/.sandcastle/worktrees/review",
         "HEAD def",
-        "branch refs/heads/sandcastle/pr-review/run",
+        "branch refs/heads/review/run/run",
         "",
         "worktree /repo/.sandcastle/worktrees/detached",
         "HEAD ghi",
@@ -711,11 +711,11 @@ describe("withSidecarSandbox", () => {
 
     expect(worktrees).toEqual([
       { path: "/repo", branch: "main" },
-      { path: "/repo/.sandcastle/worktrees/review", branch: "sandcastle/pr-review/run" },
+      { path: "/repo/.sandcastle/worktrees/review", branch: "review/run/run" },
       { path: "/repo/.sandcastle/worktrees/detached" },
     ]);
-    expect(isBranchCheckedOutInWorktrees(worktrees, "sandcastle/pr-review/run")).toBe(true);
-    expect(isBranchCheckedOutInWorktrees(worktrees, "sandcastle/pr-review/missing")).toBe(false);
+    expect(isBranchCheckedOutInWorktrees(worktrees, "review/run/run")).toBe(true);
+    expect(isBranchCheckedOutInWorktrees(worktrees, "review/run/missing")).toBe(false);
   });
 
   test("matches paths inside the current workspace without matching sibling prefixes", () => {
@@ -726,13 +726,13 @@ describe("withSidecarSandbox", () => {
       isPathInsideDirectory("/repo/workspace-other/.sandcastle/worktrees/a", "/repo/workspace"),
     ).toBe(false);
     expect(
-      isSandcastleWorktreePathForWorkspace(
+      isReviewRuntimeWorktreePathForWorkspace(
         "/repo/workspace/.sandcastle/worktrees/a",
         "/repo/workspace",
       ),
     ).toBe(true);
     expect(
-      isSandcastleWorktreePathForWorkspace(
+      isReviewRuntimeWorktreePathForWorkspace(
         "/repo/other/.sandcastle/worktrees/a",
         "/repo/workspace",
       ),
@@ -749,9 +749,9 @@ describe("withSidecarSandbox", () => {
           "",
           "worktree /repo/.sandcastle/worktrees/sidecar",
           "HEAD def",
-          "branch refs/heads/sandcastle/pr-review-sidecar/run/review-1-tests",
+          "branch refs/heads/review/sidecar/run/review-1-tests",
         ].join("\n"),
-        "sandcastle/pr-review-sidecar/run/review-1-tests",
+        "review/sidecar/run/review-1-tests",
       ),
     ).toBe("/repo/.sandcastle/worktrees/sidecar");
   });
@@ -777,7 +777,7 @@ describe("withSidecarSandbox", () => {
         run: async (handle: typeof sandbox) => handle.value,
       }),
     ).resolves.toBe(42);
-    expect(branch).toBe("sandcastle/pr-review-sidecar/run/review-2-security");
+    expect(branch).toBe("review/sidecar/run/review-2-security");
     expect(execFile).toHaveBeenNthCalledWith(1, "git", ["branch", branch, "review-branch"]);
     expect(sandbox.close).toHaveBeenCalledOnce();
     expect(execFile).toHaveBeenCalledWith("git", ["worktree", "list", "--porcelain"]);
@@ -830,7 +830,7 @@ describe("withSidecarSandbox", () => {
   });
 
   test("removes a registered sidecar worktree before deleting the branch", async () => {
-    const branch = "sandcastle/pr-review-sidecar/run/review-1-tests";
+    const branch = "review/sidecar/run/review-1-tests";
     const sandbox = { close: vi.fn().mockResolvedValue(undefined) };
     const execFile = vi
       .fn()
@@ -914,18 +914,18 @@ describe("review prompt diff context", () => {
   });
 });
 
-describe("isSandcastleReviewBranch", () => {
+describe("isReviewBranch", () => {
   test.each([
-    "sandcastle/pr-review/2026-05-10T21-39-41-431Z-b55d1b",
-    "sandcastle/pr-review-sidecar/2026-05-10T21-39-41-431Z-b55d1b/review-1-tests",
+    "review/run/2026-05-10T21-39-41-431Z-b55d1b",
+    "review/sidecar/2026-05-10T21-39-41-431Z-b55d1b/review-1-tests",
   ])("detects generated review branch %s", (branchName) => {
-    expect(isSandcastleReviewBranch(branchName)).toBe(true);
+    expect(isReviewBranch(branchName)).toBe(true);
   });
 
-  test.each(["staging", "feature/sandcastle-ui", "sandcastle-setup-step-labels"])(
+  test.each(["staging", "feature/review-ui", "review-setup-step-labels"])(
     "does not flag product branch %s",
     (branchName) => {
-      expect(isSandcastleReviewBranch(branchName)).toBe(false);
+      expect(isReviewBranch(branchName)).toBe(false);
     },
   );
 });

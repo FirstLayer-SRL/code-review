@@ -11,7 +11,7 @@ const execFile = promisify(execFileWithCallback);
 
 const usage = [
   "Usage:",
-  "  sandcastle-review doctor [--config sandcastle.config.mjs]",
+  "  review doctor [--config review.config.mjs]",
 ].join("\n");
 
 const args = process.argv.slice(2);

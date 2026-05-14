@@ -13,7 +13,7 @@ describe("resolveReviewConfig", () => {
     expect(resolveReviewConfig()).toMatchObject({
       baseRef: "origin/main",
       runner: "codex",
-      imageName: "sandcastle:review",
+      imageName: "review:runner",
       installCommand:
         "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
       model: "gpt-5.5",
@@ -24,14 +24,14 @@ describe("resolveReviewConfig", () => {
       dockerfilePath: `${PACKAGE_TEMPLATES_DIR}/Dockerfile`,
       codexCliVersion: "0.130.0",
       claudeCodeVersion: "latest",
-      pnpmStoreHostPath: ".context/sandcastle/pnpm-store-linux",
+      pnpmStoreHostPath: ".context/review/pnpm-store-linux",
     });
   });
 
   test("merges project config without losing unspecified defaults", () => {
     const config = resolveReviewConfig({
       baseRef: "origin/main",
-      imageName: "sandcastle:review",
+      imageName: "review:runner",
       runner: "claude-code",
       model: "gpt-5.4",
       promptDir: "review/prompts",
@@ -39,7 +39,7 @@ describe("resolveReviewConfig", () => {
 
     expect(config).toMatchObject({
       baseRef: "origin/main",
-      imageName: "sandcastle:review",
+      imageName: "review:runner",
       runner: "claude-code",
       model: "gpt-5.4",
       promptDir: "review/prompts",
@@ -50,13 +50,13 @@ describe("resolveReviewConfig", () => {
 
   test("rejects invalid scalar config values", () => {
     expect(() => resolveReviewConfig({ fastModel: "" })).toThrow(
-      "sandcastle config fastModel must be a non-empty string.",
+      "review config fastModel must be a non-empty string.",
     );
     expect(() => resolveReviewConfig({ baseRef: "" })).toThrow(
-      "sandcastle config baseRef must be a non-empty string.",
+      "review config baseRef must be a non-empty string.",
     );
     expect(() => resolveReviewConfig({ runner: "cursor" })).toThrow(
-      "sandcastle config runner must be one of codex, claude-code.",
+      "review config runner must be one of codex, claude-code.",
     );
   });
 });
@@ -68,7 +68,7 @@ describe("buildReviewPromptPath", () => {
     );
   });
 
-  test("keeps relative override prompt paths compatible with Sandcastle", () => {
+  test("keeps relative override prompt paths compatible with review runtime", () => {
     expect(buildReviewPromptPath({ promptDir: "review/prompts" }, "prompt.md")).toBe(
       "./review/prompts/prompt.md",
     );
@@ -79,7 +79,7 @@ describe("buildDockerBuildArgs", () => {
   test("builds docker args from image, dockerfile, context and Codex CLI pin", () => {
     const args = buildDockerBuildArgs(
       resolveReviewConfig({
-        imageName: "sandcastle:review",
+        imageName: "review:runner",
         codexCliVersion: "0.131.0",
         claudeCodeVersion: "2.1.0",
       }),
@@ -89,7 +89,7 @@ describe("buildDockerBuildArgs", () => {
     expect(args).toEqual([
       "build",
       "-t",
-      "sandcastle:review",
+      "review:runner",
       "--build-arg",
       "AGENT_UID=501",
       "--build-arg",

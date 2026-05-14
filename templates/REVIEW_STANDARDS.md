@@ -1,4 +1,4 @@
-# Sandcastle Review Standards
+# Review Standards
 
 These rules apply to reviewer, verifier, fixer, and re-review phases.
 

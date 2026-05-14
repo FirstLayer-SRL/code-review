@@ -21,11 +21,11 @@ import {
 
 const usage = [
   "Usage:",
-  "  sandcastle-review init [--force] [--package-manager pnpm|npm|bun] [--runner codex|claude-code] [--base origin/main] [--no-wizard]",
+  "  review init [--force] [--package-manager pnpm|npm|bun] [--runner codex|claude-code] [--base origin/main] [--no-wizard]",
   "",
   "Clean setup:",
-  "  pnpm add -D @ppucc/sandcastle-review",
-  "  pnpm exec sandcastle-review init",
+  "  pnpm add -D @ppucc/review",
+  "  pnpm exec review init",
   "  pnpm review:build",
   "  pnpm review --base origin/main",
 ].join("\n");
@@ -172,7 +172,7 @@ const askRunner = async (
 };
 
 const runCliCommand = async (commandArgs: string[]) => {
-  const child = spawn(process.execPath, [process.argv[1] ?? "sandcastle-review", ...commandArgs], {
+  const child = spawn(process.execPath, [process.argv[1] ?? "review", ...commandArgs], {
     stdio: "inherit",
   });
 
@@ -241,12 +241,12 @@ const updateGitignore = async () => {
   console.log("update .gitignore");
 };
 
-const configPath = path.join(cwd, "sandcastle.config.mjs");
+const configPath = path.join(cwd, "review.config.mjs");
 if (!existsSync(configPath) || force) {
   const config = {
     baseRef: defaultBaseRef,
     runner,
-    imageName: "sandcastle:review",
+    imageName: "review:runner",
     packageManager,
     installCommand: getSandboxInstallCommand(packageManager),
     model: DEFAULT_REVIEW_CONFIG.model,
@@ -264,9 +264,9 @@ if (!existsSync(configPath) || force) {
       "",
     ].join("\n"),
   );
-  console.log("write sandcastle.config.mjs");
+  console.log("write review.config.mjs");
 } else {
-  console.log("skip sandcastle.config.mjs (already exists)");
+  console.log("skip review.config.mjs (already exists)");
 }
 
 await updatePackageJson();
@@ -280,7 +280,7 @@ console.log(`  ${getReviewCommand(packageManager, defaultBaseRef)}`);
 if (canPrompt()) {
   const rl = createInterface({ input, output });
   try {
-    const buildNow = await askYesNo(rl, "Build the Sandcastle Docker image now?", false);
+    const buildNow = await askYesNo(rl, "Build the review Docker image now?", false);
 
     if (!buildNow) {
       process.exit(0);

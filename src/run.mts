@@ -1,4 +1,4 @@
-import * as sandcastle from "@ai-hero/sandcastle";
+import * as runtime from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { execFile as execFileWithCallback } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -17,13 +17,13 @@ import {
   buildCheckedSetupScript,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
-  createSandcastleWorktreeName,
+  createReviewWorktreeName,
   createSidecarBranchName,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
   extractTaggedJson,
   shellEscape,
-  isSandcastleReviewBranch,
+  isReviewBranch,
   withSidecarSandbox,
   type CodexEffort,
   type CodexSandboxMode,
@@ -49,8 +49,8 @@ const MAX_SANDBOX_SIGNAL_LISTENERS = 64;
 
 process.setMaxListeners(Math.max(process.getMaxListeners(), MAX_SANDBOX_SIGNAL_LISTENERS));
 
-type AgentProvider = ReturnType<typeof sandcastle.codex>;
-type SandboxHandle = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
+type AgentProvider = ReturnType<typeof runtime.codex>;
+type SandboxHandle = Awaited<ReturnType<typeof runtime.createSandbox>>;
 type ReviewPhase = "review" | "verify" | "fix" | "rereview";
 
 const PHASE_EFFORTS = {
@@ -87,7 +87,7 @@ const codexAgent = ({
   sandboxMode: CodexSandboxMode;
   serviceTier?: string;
 }): AgentProvider => {
-  const base = sandcastle.codex(model, { effort });
+  const base = runtime.codex(model, { effort });
 
   return {
     ...base,
@@ -108,7 +108,7 @@ const codexAgent = ({
 
 const makePhaseAgent = (phase: ReviewPhase, model: string, serviceTier?: string) =>
   selectedRunner === "claude-code"
-    ? sandcastle.claudeCode(model, { effort: CLAUDE_PHASE_EFFORTS[phase] })
+    ? runtime.claudeCode(model, { effort: CLAUDE_PHASE_EFFORTS[phase] })
     : codexAgent({
         model,
         serviceTier,
@@ -118,11 +118,11 @@ const makePhaseAgent = (phase: ReviewPhase, model: string, serviceTier?: string)
 
 const usage = [
   "Usage:",
-  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--runner codex|claude-code] [--model model-id] [--fast] [--allow-review-branch]`,
+  `  review run [--config review.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--runner codex|claude-code] [--model model-id] [--fast] [--allow-review-branch]`,
   "",
   "Example:",
-  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
-  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --fast`,
+  `  review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
+  `  review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --fast`,
 ].join("\n");
 
 const args = process.argv.slice(2);
@@ -197,7 +197,7 @@ const reviewAgentModel =
 const allowReviewBranch = flags.has("--allow-review-branch");
 const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
 const runDir = path.join(".context", "review-runs", runId);
-const branch = `sandcastle/pr-review/${runId}`;
+const branch = `review/run/${runId}`;
 const SANDBOX_PNPM_STORE_HOST_PATH = path.resolve(reviewConfig.pnpmStoreHostPath);
 const SANDBOX_PNPM_STORE_PATH = reviewConfig.pnpmStorePath;
 const sandboxSetupCommands = [
@@ -265,7 +265,7 @@ const claudeCredentialMounts = () =>
 const createWritableGitMounts = async (sandboxBranch: string) => {
   const gitEntryPath = path.resolve(".git");
   const gitEntryStat = await stat(gitEntryPath);
-  const worktreeName = createSandcastleWorktreeName(sandboxBranch);
+  const worktreeName = createReviewWorktreeName(sandboxBranch);
   const sandboxGitFileHostPath = path.join(runDir, "sandbox-git-files", `${worktreeName}.git`);
   const plan = buildWritableGitMountPlan({
     gitEntryPath,
@@ -285,7 +285,7 @@ const createReviewSandbox = async (sandboxBranch: string) => {
   await mkdir(SANDBOX_PNPM_STORE_HOST_PATH, { recursive: true });
   const writableGitMounts = await createWritableGitMounts(sandboxBranch);
 
-  return sandcastle.createSandbox({
+  return runtime.createSandbox({
     branch: sandboxBranch,
     sandbox: docker({
       imageName: reviewConfig.imageName,
@@ -317,7 +317,7 @@ const shellSetupAgent = (command: string): AgentProvider => ({
 });
 
 const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle, sandboxBranch: string) => {
-  const setupLogPrefix = createSandcastleWorktreeName(sandboxBranch);
+  const setupLogPrefix = createReviewWorktreeName(sandboxBranch);
 
   for (const setup of sandboxSetupCommands) {
     await sandboxHandle.run({
@@ -482,7 +482,7 @@ await writeFile(path.join(runDir, "brief.md"), brief);
 const startingBranch = await execTrimmed("git", ["branch", "--show-current"]);
 const startingSha = await execTrimmed("git", ["rev-parse", "HEAD"]);
 
-if (startingBranch && isSandcastleReviewBranch(startingBranch) && !allowReviewBranch) {
+if (startingBranch && isReviewBranch(startingBranch) && !allowReviewBranch) {
   console.error(
     `Refusing to start from generated review branch ${startingBranch}. Check out the product branch or pass --allow-review-branch for intentional debugging.`,
   );
@@ -531,13 +531,13 @@ const runRecord: Record<string, unknown> = {
   cycles: [],
 };
 
-let sandbox: Awaited<ReturnType<typeof sandcastle.createSandbox>> | undefined;
+let sandbox: Awaited<ReturnType<typeof runtime.createSandbox>> | undefined;
 let branchCreated = false;
 const fixerCommitShas: string[] = [];
 let finalStopReason: string | undefined;
 
 try {
-  // Sandcastle 0.5.10 falls back to `git worktree add -b` by matching Git's
+  // The runtime dependency falls back to `git worktree add -b` by matching Git's
   // English "invalid reference" stderr. Pre-create the branch so localized Git
   // output (for example Italian) does not break worktree creation.
   await execFile("git", ["branch", branch, "HEAD"]);

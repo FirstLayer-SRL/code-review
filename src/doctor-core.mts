@@ -64,7 +64,7 @@ export const buildDoctorChecks = ({
       status: probes.dockerImage ? "ok" : "warn",
       message: probes.dockerImage
         ? `Docker image ${config.imageName} exists.`
-        : `Docker image ${config.imageName} was not found. Run sandcastle-review build-image.`,
+        : `Docker image ${config.imageName} was not found. Run review build-image.`,
     },
     {
       name: "runner auth",

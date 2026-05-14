@@ -7,8 +7,8 @@ import { promisify } from "node:util";
 import {
   isBranchCheckedOutInWorktrees,
   isPathInsideDirectory,
-  isSandcastleReviewBranch,
-  isSandcastleWorktreePathForWorkspace,
+  isReviewBranch,
+  isReviewRuntimeWorktreePathForWorkspace,
   parseGitWorktrees,
   type GitWorktreeEntry,
 } from "./core.mjs";
@@ -33,17 +33,17 @@ if (wantsHelp) {
   console.log(
     [
       "Usage:",
-      "  sandcastle-review cleanup [--dry-run] [--all-local] [--prune-ledgers]",
+      "  review cleanup [--dry-run] [--all-local] [--prune-ledgers]",
       "",
       "Defaults to the current workspace only:",
-      "  - removes Sandcastle Docker containers that bind-mount this workspace",
-      "  - removes .sandcastle/worktrees/* in this workspace",
+      "  - removes review Docker containers that bind-mount this workspace",
+      "  - removes runtime-managed review worktrees in this workspace",
       "  - prunes stale Git worktree metadata",
-      "  - deletes matching Sandcastle branches only when no worktree still uses them",
+      "  - deletes matching review branches only when no worktree still uses them",
       "",
       "Options:",
       "  --dry-run        Print planned actions without deleting anything",
-      "  --all-local      Include all local Sandcastle containers/worktrees/branches",
+      "  --all-local      Include all local review containers/worktrees/branches",
       "  --prune-ledgers  Remove this workspace's .context/review-runs entries",
     ].join("\n"),
   );
@@ -71,11 +71,11 @@ const getRepoRoot = async () => execTrimmed("git", ["rev-parse", "--show-topleve
 const getGitWorktrees = async () =>
   parseGitWorktrees(await execTrimmed("git", ["worktree", "list", "--porcelain"]));
 
-const getSandcastleBranches = async () =>
-  (await execTrimmed("git", ["branch", "--list", "sandcastle/pr-review*", "--format=%(refname:short)"]))
+const getReviewBranches = async () =>
+  (await execTrimmed("git", ["for-each-ref", "--format=%(refname:short)", "refs/heads/review"]))
     .split(/\r?\n/)
     .map((branch) => branch.trim())
-    .filter((branch) => branch && isSandcastleReviewBranch(branch));
+    .filter((branch) => branch && isReviewBranch(branch));
 
 const getLedgerRunIds = async (workspaceRoot: string) => {
   const reviewRunsDir = path.join(workspaceRoot, ".context", "review-runs");
@@ -113,8 +113,8 @@ const getLedgerRunIds = async (workspaceRoot: string) => {
 const branchMatchesRunId = (branch: string, runIds: ReadonlySet<string>) =>
   [...runIds].some(
     (runId) =>
-      branch === `sandcastle/pr-review/${runId}` ||
-      branch.startsWith(`sandcastle/pr-review-sidecar/${runId}/`),
+      branch === `review/run/${runId}` ||
+      branch.startsWith(`review/sidecar/${runId}/`),
   );
 
 const getWorkspaceBranchCandidates = async ({
@@ -136,8 +136,8 @@ const getWorkspaceBranchCandidates = async ({
   for (const worktree of worktrees) {
     if (
       worktree.branch &&
-      isSandcastleReviewBranch(worktree.branch) &&
-      isSandcastleWorktreePathForWorkspace(worktree.path, workspaceRoot)
+      isReviewBranch(worktree.branch) &&
+      isReviewRuntimeWorktreePathForWorkspace(worktree.path, workspaceRoot)
     ) {
       candidates.add(worktree.branch);
     }
@@ -152,7 +152,8 @@ const getWorkspaceBranchCandidates = async ({
   return candidates;
 };
 
-const getSandcastleContainerIds = async () =>
+const getReviewContainerIds = async () =>
+  // The Docker sandbox provider still prefixes containers this way.
   (await execOptionalTrimmed("docker", ["ps", "-aq", "--filter", "name=sandcastle-"]))
     .split(/\r?\n/)
     .map((containerId) => containerId.trim())
@@ -181,7 +182,7 @@ const removeContainers = async (workspaceRoot: string) => {
   const removed: string[] = [];
   const skipped: string[] = [];
 
-  for (const containerId of await getSandcastleContainerIds()) {
+  for (const containerId of await getReviewContainerIds()) {
     let container: DockerContainerInspect;
 
     try {
@@ -232,7 +233,7 @@ const removeWorkspaceWorktreeDirectories = async (workspaceRoot: string) => {
   return removed;
 };
 
-const removeAllLocalSandcastleWorktreeDirectories = async (worktrees: readonly GitWorktreeEntry[]) => {
+const removeAllLocalReviewWorktreeDirectories = async (worktrees: readonly GitWorktreeEntry[]) => {
   const removed: string[] = [];
   const seen = new Set<string>();
 
@@ -297,7 +298,7 @@ const removeLedgers = async (workspaceRoot: string) => {
 const main = async () => {
   const workspaceRoot = await getRepoRoot();
   const initialWorktrees = await getGitWorktrees();
-  const branches = await getSandcastleBranches();
+  const branches = await getReviewBranches();
   const branchCandidates = await getWorkspaceBranchCandidates({
     workspaceRoot,
     worktrees: initialWorktrees,
@@ -306,7 +307,7 @@ const main = async () => {
 
   const containers = await removeContainers(workspaceRoot);
   const removedWorktreeDirectories = allLocal
-    ? await removeAllLocalSandcastleWorktreeDirectories(initialWorktrees)
+    ? await removeAllLocalReviewWorktreeDirectories(initialWorktrees)
     : await removeWorkspaceWorktreeDirectories(workspaceRoot);
 
   if (!dryRun) {
@@ -317,9 +318,9 @@ const main = async () => {
   const ledgersRemoved = pruneLedgers ? await removeLedgers(workspaceRoot) : false;
 
   const prefix = dryRun ? "Would remove" : "Removed";
-  console.log(`${prefix} ${containers.removed.length} Sandcastle container(s).`);
-  console.log(`${prefix} ${removedWorktreeDirectories.length} Sandcastle worktree directories.`);
-  console.log(`${dryRun ? "Would delete" : "Deleted"} ${branchCleanup.deleted.length} Sandcastle branch(es).`);
+  console.log(`${prefix} ${containers.removed.length} review container(s).`);
+  console.log(`${prefix} ${removedWorktreeDirectories.length} review worktree directories.`);
+  console.log(`${dryRun ? "Would delete" : "Deleted"} ${branchCleanup.deleted.length} review branch(es).`);
 
   if (containers.skipped.length > 0) {
     console.log(`Skipped ${containers.skipped.length} container(s):`);

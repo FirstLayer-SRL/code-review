@@ -17,7 +17,7 @@ import {
 } from "./init-core.mjs";
 
 const withTempDir = (files: string[], run: (dir: string) => void) => {
-  const dir = mkdtempSync(path.join(tmpdir(), "sandcastle-init-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "review-init-"));
 
   try {
     for (const file of files) {
@@ -47,9 +47,9 @@ describe("init command helpers", () => {
 
   test("generates clean package scripts", () => {
     expect(getGeneratedScripts()).toEqual({
-      review: "sandcastle-review run",
-      "review:build": "sandcastle-review build-image",
-      "review:clean": "sandcastle-review cleanup",
+      review: "review run",
+      "review:build": "review build-image",
+      "review:clean": "review cleanup",
     });
   });
 
@@ -85,13 +85,13 @@ describe("init command helpers", () => {
   });
 
   test("generates package-manager-specific user commands", () => {
-    expect(getInstallCommand("pnpm")).toBe("pnpm add -D @ppucc/sandcastle-review");
-    expect(getInitCommand("pnpm")).toBe("pnpm exec sandcastle-review init");
+    expect(getInstallCommand("pnpm")).toBe("pnpm add -D @ppucc/review");
+    expect(getInitCommand("pnpm")).toBe("pnpm exec review init");
     expect(getBuildCommand("pnpm")).toBe("pnpm review:build");
     expect(getReviewCommand("pnpm", "origin/main")).toBe("pnpm review --base origin/main");
 
-    expect(getInstallCommand("npm")).toBe("npm install -D @ppucc/sandcastle-review");
-    expect(getInitCommand("npm")).toBe("npm exec -- sandcastle-review init");
+    expect(getInstallCommand("npm")).toBe("npm install -D @ppucc/review");
+    expect(getInitCommand("npm")).toBe("npm exec -- review init");
     expect(getBuildCommand("npm")).toBe("npm run review:build");
     expect(getReviewCommand("npm", "origin/main")).toBe(
       "npm run review -- --base origin/main",

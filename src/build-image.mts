@@ -5,7 +5,7 @@ import { shellEscape } from "./core.mjs";
 
 const usage = [
   "Usage:",
-  "  sandcastle-review build-image [--config sandcastle.config.mjs] [--image-name name] [--dockerfile path] [--context path] [--codex-cli-version version] [--claude-code-version version] [--dry-run]",
+  "  review build-image [--config review.config.mjs] [--image-name name] [--dockerfile path] [--context path] [--codex-cli-version version] [--claude-code-version version] [--dry-run]",
 ].join("\n");
 
 const args = process.argv.slice(2);

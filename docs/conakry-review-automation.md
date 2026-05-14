@@ -1,10 +1,9 @@
-# Sandcastle automation
+# Review automation
 
 ## Context
 
-- `@ppucc/sandcastle-review` contains the PR-review automation, prompts, and Dockerfile. Consumer projects do not need a generated `.sandcastle/` directory.
-- See `tasks/sandcastle-automation/sandcastle-flow.md` for a compact Mermaid flow diagram of the current review pipeline.
-- The generated Docker image is named `sandcastle:review`.
+- `@ppucc/review` contains the PR-review automation, prompts, and Dockerfile. Consumer projects do not need a generated review artifact directory.
+- The generated Docker image is named `review:runner`.
 - On macOS, the host user's primary group is commonly GID `20` (`staff`).
 - In the base image `node:22-bookworm`, GID `20` already exists as `dialout`, so a plain `groupmod -g 20 node` fails during image build.
 
@@ -12,8 +11,8 @@
 
 - The packaged Dockerfile checks whether `AGENT_GID` already exists before calling `groupmod`.
 - If the requested GID exists, the Dockerfile reuses it as the `agent` user's primary group.
-- If the requested GID does not exist, the Dockerfile keeps the default Sandcastle behavior and changes the `node` group to `AGENT_GID`.
-- `sandcastle-review run` adds a local branch review pipeline. It reviews git diffs directly and does not read GitHub issues or create GitHub PRs.
+- If the requested GID does not exist, the Dockerfile changes the `node` group to `AGENT_GID`.
+- `review run` adds a local branch review pipeline. It reviews git diffs directly and does not read GitHub issues or create GitHub PRs.
 - `pnpm review --base origin/staging` runs up to twelve automated cycles against the current branch by default, continuing until the final re-review gate is clean or a blocking condition is reached:
   - four parallel reviewer profiles (`security`, `correctness`, `tests`, `architecture`) emit structured findings with Codex `model_reasoning_effort="xhigh"` from isolated sidecar sandbox branches
   - the host aggregator deduplicates reviewer findings by fingerprint and records profile provenance before verification
@@ -24,23 +23,23 @@
 - The packaged `templates/pr-review-brief.md` is the default review brief; pass `--brief path/to/brief.md` only when a run needs custom instructions.
 - Run records are written under `.context/review-runs/<run-id>/`, which is ignored by the root `.gitignore`.
 - The Docker image installs pinned Codex CLI `0.130.0`, Claude Code, `ripgrep`, and `pnpm` through Corepack so sandbox hooks and agents use the repo's expected command-line tools. Update CLI pins only with matching parser and flag contract verification.
-- The runner pre-creates the temporary review branch before calling Sandcastle because Sandcastle 0.5.10 detects missing branches by matching English Git stderr; localized Git output such as Italian `riferimento non valido` bypasses that fallback.
-- The review runner is configured in `sandcastle.config.mjs` with `runner: "codex"` or `runner: "claude-code"`. Plain `pnpm review` uses that default; `--runner` is an explicit one-off override.
+- The runner pre-creates the temporary review branch before sandbox creation because the runtime dependency detects missing branches by matching English Git stderr; localized Git output such as Italian `riferimento non valido` bypasses that fallback.
+- The review runner is configured in `review.config.mjs` with `runner: "codex"` or `runner: "claude-code"`. Plain `pnpm review` uses that default; `--runner` is an explicit one-off override.
 - Default strict Codex runs use `gpt-5.5`; default Claude Code runs use `claude-opus-4-6`. Each pipeline phase sets the selected runner's reasoning effort explicitly.
 - Fast-inference mode is enabled with `pnpm review --fast` for Codex; this keeps the default model at `gpt-5.5` and passes Codex CLI `-c service_tier="fast"`. Claude Code runs ignore Codex service tiers.
-- Profiled reviewer and re-reviewer calls run in parallel on isolated sidecar branches under `sandcastle/pr-review-sidecar/<run-id>/...`. This follows the Sandcastle parallel-planner pattern: each parallel agent gets its own worktree/sandbox/branch, and the host aggregates JSON outputs instead of sharing one container.
+- Profiled reviewer and re-reviewer calls run in parallel on isolated sidecar branches under `review/sidecar/<run-id>/...`. Each parallel agent gets its own worktree/sandbox/branch, and the host aggregates JSON outputs instead of sharing one container.
 - Sidecar cleanup removes any registered sidecar worktree before deleting its branch, so interrupted or completed sidecar runs do not leave branches stuck as "used by worktree".
-- When the fixer creates commits, the pipeline preserves the temporary `sandcastle/pr-review/<run-id>` branch and records the commit SHAs in the run ledger. Publishing or opening a PR is intentionally left to the human workflow outside this tool.
-- `pnpm review:clean` removes interrupted-run artifacts for the current workspace: Sandcastle Docker containers that bind-mount the workspace, Sandcastle-managed worktree directories, stale Git worktree metadata, and Sandcastle branches associated with this workspace when no worktree still uses them. It intentionally skips branches checked out by other workspaces; pass `--all-local` only when cleaning all local Sandcastle workspaces together. `--dry-run` reports the planned cleanup, and `--prune-ledgers` also removes `.context/review-runs/`.
+- When the fixer creates commits, the pipeline preserves the temporary `review/run/<run-id>` branch and records the commit SHAs in the run ledger. Publishing or opening a PR is intentionally left to the human workflow outside this tool.
+- `pnpm review:clean` removes interrupted-run artifacts for the current workspace: review Docker containers that bind-mount the workspace, dependency-managed worktree directories, stale Git worktree metadata, and review branches associated with this workspace when no worktree still uses them. It intentionally skips branches checked out by other workspaces; pass `--all-local` only when cleaning every local review workspace together. `--dry-run` reports the planned cleanup, and `--prune-ledgers` also removes `.context/review-runs/`.
 - Sandbox startup intentionally blanks API-token env keys and runs checked setup commands after sandbox creation: `sandbox-setup-safe-directory` (`git config --global --add safe.directory /home/agent/workspace`) and `sandbox-setup-install` (`pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store`). A nonzero setup command fails before the completion signal and blocks the run as `verification_blocked`.
-- Docker sandboxes mount the host parent `.git` directory a second time inside `/home/agent/workspace/.context/sandcastle/sandbox-git` and overlay a sandbox-only `.git` file pointing at that workspace-local mount. This keeps `git add`/`git commit` writes inside Codex `workspace-write` permissions while still updating the host review branch.
-- Sandbox installs mount a shared Linux pnpm store from host `.context/sandcastle/pnpm-store-linux/` to sandbox `/.pnpm-store` and run with `--prefer-offline --store-dir /.pnpm-store`. This keeps per-worktree `node_modules` isolated while avoiding repeated package downloads across the main sandbox and sidecar sandboxes.
+- Docker sandboxes mount the host parent `.git` directory a second time inside `/home/agent/workspace/.context/review/sandbox-git` and overlay a sandbox-only `.git` file pointing at that workspace-local mount. This keeps `git add`/`git commit` writes inside Codex `workspace-write` permissions while still updating the host review branch.
+- Sandbox installs mount a shared Linux pnpm store from host `.context/review/pnpm-store-linux/` to sandbox `/.pnpm-store` and run with `--prefer-offline --store-dir /.pnpm-store`. This keeps per-worktree `node_modules` isolated while avoiding repeated package downloads across the main sandbox and sidecar sandboxes.
 - Docker sandboxes no longer copy host `node_modules` into Linux worktrees. Each sandbox installs dependencies for its own platform, avoiding macOS-native optional packages such as esbuild or rolldown leaking into Linux runs.
-- The host-side `.context/sandcastle/pnpm-store-linux/` cache stays under the local context area so dependency caching does not dirty the repo.
+- The host-side `.context/review/pnpm-store-linux/` cache stays under the local context area so dependency caching does not dirty the repo.
 - Codex credentials are injected only when Codex runs: host `CODEX_HOME/auth.json` (or `~/.codex/auth.json`) is sent through stdin into a `0600` temporary file at sandbox `CODEX_HOME/auth.json`, and API-key env auth is blanked in the sandbox. The runner avoids FIFO-based auth injection because Codex CLI `0.130.0` can start without attaching the bearer auth header when `auth.json` is served through a FIFO.
 - Claude Code runs mount host `~/.claude` into the sandbox so subscription auth is used without API-token env vars.
 - The generated Codex wrapper script is newline-separated instead of semicolon-joined so shell setup, auth file creation, Codex execution, status capture, and cleanup remain parseable as POSIX shell.
-- Codex runs with phase-specific sandbox modes: read-only for review, verify, and re-review; workspace-write only for the fixer. Claude Code uses Sandcastle's Claude Code provider with analogous phase efforts.
+- Codex runs with phase-specific sandbox modes: read-only for review, verify, and re-review; workspace-write only for the fixer. Claude Code uses the runtime Claude Code provider with analogous phase efforts.
 - The reviewer prompt now explicitly forbids Markdown outside the required tagged JSON response, and the host parser can recover simple Markdown findings if a reviewer still omits `<findings>` tags.
 - Reviewer, verifier, fixer, and re-review prompts no longer pre-expand the full branch patch. They include bounded branch context (`git status`, commit list, diff stat, changed file list, and largest file deltas) and instruct the agent to inspect targeted file-level diffs inside the sandbox with commands such as `git diff --find-renames <base>...HEAD -- <path>`.
 - Packaged `templates/REVIEW_STANDARDS.md` centralizes prompt-level review policy for reviewers, verifier, fixer, and re-reviewers.
@@ -51,7 +50,7 @@
 - The pipeline has no human-intervention state: ambiguous product or policy claims are treated as false positives unless the code evidence is strong enough to fix autonomously.
 - Prompt policy keeps automated cycles focused on blocking issues: duplicate root causes, generic test gaps, advisory hardening, and operational preferences are treated as false positives unless they show a concrete failure or exploit path in the changed code.
 - Cycle state is persisted in `.context/review-runs/<run-id>/`, but later agents do not receive the entire historical transcript. Within a cycle, verifier/fixer/re-reviewer receive structured JSON findings, verdicts, and fix summaries. Across cycles, only unresolved findings from the previous re-review gate are carried forward into the next review aggregation, preventing remaining issues from disappearing without growing every prompt with all previous review text.
-- The runner refuses to start from generated `sandcastle/pr-review/**` or `sandcastle/pr-review-sidecar/**` branches by default, avoiding accidental review-on-review runs. Use `--allow-review-branch` only for intentional debugging of a preserved review branch.
+- The runner refuses to start from generated `review/run/**` or `review/sidecar/**` branches by default, avoiding accidental review-on-review runs. Use `--allow-review-branch` only for intentional debugging of a preserved review branch.
 - Temporary review branches are cleaned up when a run produces no fixer commits; if the fixer commits changes, the branch and commit SHAs are preserved in `run.json`.
 
 ## Ledger
@@ -71,12 +70,12 @@ Each cycle records both raw ensemble outputs and aggregated gate outputs:
 ## Verification
 
 - `pnpm review:build`
-- `docker run --rm --entrypoint id sandcastle:review`
+- `docker run --rm --entrypoint id review:runner`
   - Result: `uid=501(agent) gid=20(dialout) groups=20(dialout)`
 - `pnpm review --help`
 - `pnpm test`
   - Covers the generated Codex shell command with `sh -n` so regressions like `&;` fail before a sandbox run.
   - Covers prompt guardrails so review phases do not accidentally pre-expand the full branch patch.
 - `pnpm typecheck`
-- `docker run --rm -v "$PWD":/home/agent/workspace -w /home/agent/workspace --user "$(id -u):$(id -g)" --entrypoint sh sandcastle:review -lc 'pnpm --version && codex --version'`
+- `docker run --rm -v "$PWD":/home/agent/workspace -w /home/agent/workspace --user "$(id -u):$(id -g)" --entrypoint sh review:runner -lc 'pnpm --version && codex --version'`
   - Result: `pnpm 10.33.0`, `codex-cli 0.130.0`
