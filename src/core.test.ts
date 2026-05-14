@@ -989,7 +989,7 @@ describe("buildCachedPnpmInstallCommand", () => {
       [
         "#!/bin/sh",
         "if [ \"$1\" = \"--version\" ]; then printf '10.33.0\\n'; exit 0; fi",
-        "printf '%s\\n' \"$(pwd):$*\" >> \"$PNPM_LOG\"",
+        "printf '%s\\n' \"$(/bin/pwd):$*\" >> \"$PNPM_LOG\"",
         "if [ \"$1\" = \"install\" ]; then mkdir -p node_modules/.pnpm; fi",
       ].join("\n"),
     );
