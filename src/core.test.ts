@@ -1,5 +1,8 @@
 import { execFile as execFileWithCallback } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
 import { promisify } from "node:util";
 
 import { describe, expect, test, vi } from "vitest";
@@ -10,6 +13,7 @@ import {
   aggregateRereviews,
   assertValidFixSummaryOutput,
   assertValidFindingsOutput,
+  buildCachedPnpmInstallCommand,
   buildCheckedSetupScript,
   buildCyclePromptContext,
   buildCodexPrintCommand,
@@ -968,6 +972,106 @@ describe("buildCheckedSetupScript", () => {
     await expect(execFile("sh", ["-lc", buildCheckedSetupScript("true")])).resolves.toMatchObject({
       stdout: "<promise>COMPLETE</promise>\n",
     });
+  });
+});
+
+describe("buildCachedPnpmInstallCommand", () => {
+  test("warms a shared pnpm package store and links each workspace locally", async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), "review-pnpm-cache-"));
+    const binDir = path.join(tempRoot, "bin");
+    const storeDir = path.join(tempRoot, "store");
+    const pnpmLog = path.join(tempRoot, "pnpm.log");
+    const workspaceA = path.join(tempRoot, "workspace-a");
+    const workspaceB = path.join(tempRoot, "workspace-b");
+    await execFile("mkdir", ["-p", binDir, storeDir, workspaceA, workspaceB]);
+    await writeFile(
+      path.join(binDir, "pnpm"),
+      [
+        "#!/bin/sh",
+        "if [ \"$1\" = \"--version\" ]; then printf '10.33.0\\n'; exit 0; fi",
+        "printf '%s\\n' \"$PWD:$*\" >> \"$PNPM_LOG\"",
+        "if [ \"$1\" = \"install\" ]; then mkdir -p node_modules/.pnpm; fi",
+      ].join("\n"),
+    );
+    await chmod(path.join(binDir, "pnpm"), 0o755);
+
+    for (const workspace of [workspaceA, workspaceB]) {
+      await writeFile(
+        path.join(workspace, "package.json"),
+        '{"dependencies":{"left-pad":"1.3.0"}}\n',
+      );
+      await writeFile(path.join(workspace, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    }
+
+    const command = buildCachedPnpmInstallCommand({
+      storePath: storeDir,
+    });
+    const env = {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      PNPM_LOG: pnpmLog,
+    };
+
+    await execFile("sh", ["-lc", command], { cwd: workspaceA, env });
+    await execFile("sh", ["-lc", command], { cwd: workspaceB, env });
+
+    const log = await readFile(pnpmLog, "utf8");
+    const fetchCalls = log.split("\n").filter((line) => line.includes(":fetch "));
+    const installCalls = log.split("\n").filter((line) => line.includes(":install "));
+    expect(fetchCalls).toHaveLength(2);
+    expect(installCalls).toHaveLength(2);
+    expect(log).toContain("--offline");
+    expect(log).not.toContain("--virtual-store-dir");
+    expect(log).toContain(`--store-dir ${storeDir}`);
+    await expect(
+      execFile("test", ["-d", path.join(workspaceA, "node_modules", ".pnpm")]),
+    ).resolves.toBeDefined();
+    await expect(
+      execFile("test", ["-d", path.join(workspaceB, "node_modules", ".pnpm")]),
+    ).resolves.toBeDefined();
+  });
+
+  test("shell-escapes the shared store path", async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), "review-pnpm-cache-"));
+    const binDir = path.join(tempRoot, "bin");
+    const storeDir = path.join(tempRoot, "store with 'quote");
+    const pnpmLog = path.join(tempRoot, "pnpm.log");
+    const workspace = path.join(tempRoot, "workspace");
+    await execFile("mkdir", ["-p", binDir, workspace]);
+    await writeFile(
+      path.join(binDir, "pnpm"),
+      [
+        "#!/bin/sh",
+        "if [ \"$1\" = \"--version\" ]; then printf '10.33.0\\n'; exit 0; fi",
+        "printf '%s\\n' \"$*\" >> \"$PNPM_LOG\"",
+      ].join("\n"),
+    );
+    await chmod(path.join(binDir, "pnpm"), 0o755);
+    await writeFile(
+      path.join(workspace, "package.json"),
+      '{"dependencies":{"left-pad":"1.3.0"}}\n',
+    );
+    await writeFile(path.join(workspace, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+
+    const env = {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      PNPM_LOG: pnpmLog,
+    };
+
+    await execFile(
+      "sh",
+      [
+        "-lc",
+        buildCachedPnpmInstallCommand({
+          storePath: storeDir,
+        }),
+      ],
+      { cwd: workspace, env },
+    );
+
+    const log = await readFile(pnpmLog, "utf8");
+    expect(log).toContain(`--store-dir ${storeDir}`);
   });
 });
 

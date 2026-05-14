@@ -255,6 +255,21 @@ export const buildWritableGitMountPlan = ({
 export const buildCheckedSetupScript = (command: string) =>
   `set -e\n${command}\nprintf '<promise>COMPLETE</promise>\\n'`;
 
+export const buildCachedPnpmInstallCommand = ({
+  storePath,
+}: {
+  storePath: string;
+}) => {
+  const quotedStorePath = shellEscape(storePath);
+
+  return [
+    `pnpm_store_path=${quotedStorePath}`,
+    "mkdir -p \"$pnpm_store_path\"",
+    "CI=true pnpm fetch --frozen-lockfile --ignore-scripts --store-dir \"$pnpm_store_path\"",
+    "CI=true pnpm install --frozen-lockfile --ignore-scripts --offline --store-dir \"$pnpm_store_path\"",
+  ].join("\n");
+};
+
 export const buildCodexPrintCommand = ({
   prompt,
   authPayload,
