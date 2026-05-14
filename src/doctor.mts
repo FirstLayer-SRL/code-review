@@ -61,6 +61,7 @@ const dockerImage = docker
   : false;
 const codexHome = process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : path.join(homedir(), ".codex");
 const codexAuth = existsSync(path.join(codexHome, "auth.json"));
+const claudeAuth = existsSync(path.join(homedir(), ".claude"));
 const checks = buildDoctorChecks({
   config,
   existingPaths,
@@ -69,6 +70,7 @@ const checks = buildDoctorChecks({
     docker,
     dockerImage,
     codexAuth,
+    claudeAuth,
   },
 });
 const labels: Record<DoctorStatus, string> = {

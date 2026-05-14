@@ -38,11 +38,13 @@ import {
 import {
   DEFAULT_REVIEW_CONFIG,
   buildReviewPromptPath,
+  isReviewRunner,
   loadReviewConfig,
+  type ReviewRunner,
 } from "./config.mjs";
 
 const execFile = promisify(execFileWithCallback);
-const SENSITIVE_SANDBOX_ENV_KEYS = ["OPENAI_API_KEY"] as const;
+const BLOCKED_SANDBOX_ENV_KEYS = ["ANTHROPIC_API_KEY", "GH_TOKEN", "OPENAI_API_KEY"] as const;
 const MAX_SANDBOX_SIGNAL_LISTENERS = 64;
 
 process.setMaxListeners(Math.max(process.getMaxListeners(), MAX_SANDBOX_SIGNAL_LISTENERS));
@@ -57,6 +59,12 @@ const PHASE_EFFORTS = {
   fix: "high",
   rereview: "xhigh",
 } as const satisfies Record<ReviewPhase, CodexEffort>;
+const CLAUDE_PHASE_EFFORTS = {
+  review: "max",
+  verify: "high",
+  fix: "high",
+  rereview: "max",
+} as const;
 const PHASE_SANDBOX_MODES = {
   review: "read-only",
   verify: "read-only",
@@ -66,6 +74,7 @@ const PHASE_SANDBOX_MODES = {
 
 let codexAuthPayload = "";
 let sandboxStartupEnv: Record<string, string> = {};
+let selectedRunner: ReviewRunner = DEFAULT_REVIEW_CONFIG.runner;
 
 const codexAgent = ({
   model,
@@ -98,16 +107,18 @@ const codexAgent = ({
 };
 
 const makePhaseAgent = (phase: ReviewPhase, model: string, serviceTier?: string) =>
-  codexAgent({
-    model,
-    serviceTier,
-    effort: PHASE_EFFORTS[phase],
-    sandboxMode: PHASE_SANDBOX_MODES[phase],
-  });
+  selectedRunner === "claude-code"
+    ? sandcastle.claudeCode(model, { effort: CLAUDE_PHASE_EFFORTS[phase] })
+    : codexAgent({
+        model,
+        serviceTier,
+        effort: PHASE_EFFORTS[phase],
+        sandboxMode: PHASE_SANDBOX_MODES[phase],
+      });
 
 const usage = [
   "Usage:",
-  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--model model-id] [--fast] [--allow-review-branch]`,
+  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--runner codex|claude-code] [--model model-id] [--fast] [--allow-review-branch]`,
   "",
   "Example:",
   `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
@@ -166,12 +177,23 @@ const validateBaseRef = (value: string) => {
 };
 
 const baseRef = validateBaseRef(flags.get("--base") ?? reviewConfig.baseRef);
+const runnerFlag = flags.get("--runner");
+if (runnerFlag !== undefined && !isReviewRunner(runnerFlag)) {
+  throw new Error(`Invalid --runner value "${runnerFlag}". Use codex or claude-code.`);
+}
+selectedRunner = runnerFlag ?? reviewConfig.runner;
 const cycles = Number.parseInt(flags.get("--cycles") ?? String(reviewConfig.maxCycles), 10);
 const maxCycles = Number.isFinite(cycles) && cycles > 0 ? cycles : 1;
 const useFastServiceTier = flags.has("--fast");
-const reviewServiceTier = useFastServiceTier ? reviewConfig.fastServiceTier : undefined;
+const reviewServiceTier =
+  selectedRunner === "codex" && useFastServiceTier ? reviewConfig.fastServiceTier : undefined;
 const reviewAgentModel =
-  flags.get("--model") ?? (useFastServiceTier ? reviewConfig.fastModel : reviewConfig.model);
+  flags.get("--model") ??
+  (selectedRunner === "claude-code"
+    ? reviewConfig.claudeModel
+    : useFastServiceTier
+      ? reviewConfig.fastModel
+      : reviewConfig.model);
 const allowReviewBranch = flags.has("--allow-review-branch");
 const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
 const runDir = path.join(".context", "review-runs", runId);
@@ -194,6 +216,17 @@ const stringify = (value: unknown) => JSON.stringify(value, null, 2);
 const writeJson = (fileName: string, value: unknown) =>
   writeFile(path.join(runDir, fileName), `${stringify(value)}\n`);
 
+const buildRunLogPath = (name: string) => {
+  const safeName = name.replace(/[^A-Za-z0-9._-]/g, "-");
+  return path.join(runDir, "logs", `${safeName}.log`);
+};
+
+const buildRunLogging = (name: string) =>
+  ({
+    type: "file",
+    path: buildRunLogPath(name),
+  }) as const;
+
 const execTrimmed = async (command: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
   const { stdout } = await execFile(command, args, options);
 
@@ -215,8 +248,19 @@ const codexAuthPath = path.join(hostCodexHome, "auth.json");
 const codexAuthJson = existsSync(codexAuthPath) ? readFileSync(codexAuthPath, "utf8") : undefined;
 codexAuthPayload = codexAuthJson ? Buffer.from(codexAuthJson).toString("base64") : "";
 sandboxStartupEnv = Object.fromEntries(
-  SENSITIVE_SANDBOX_ENV_KEYS.map((key) => [key, ""]),
+  BLOCKED_SANDBOX_ENV_KEYS.map((key) => [key, ""]),
 );
+
+const hostClaudeHome = path.join(homedir(), ".claude");
+const claudeCredentialMounts = () =>
+  selectedRunner === "claude-code" && existsSync(hostClaudeHome)
+    ? [
+        {
+          hostPath: hostClaudeHome,
+          sandboxPath: "/home/agent/.claude",
+        },
+      ]
+    : [];
 
 const createWritableGitMounts = async (sandboxBranch: string) => {
   const gitEntryPath = path.resolve(".git");
@@ -252,6 +296,7 @@ const createReviewSandbox = async (sandboxBranch: string) => {
           hostPath: SANDBOX_PNPM_STORE_HOST_PATH,
           sandboxPath: SANDBOX_PNPM_STORE_PATH,
         },
+        ...claudeCredentialMounts(),
       ],
     }),
   });
@@ -271,7 +316,9 @@ const shellSetupAgent = (command: string): AgentProvider => ({
   },
 });
 
-const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle) => {
+const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle, sandboxBranch: string) => {
+  const setupLogPrefix = createSandcastleWorktreeName(sandboxBranch);
+
   for (const setup of sandboxSetupCommands) {
     await sandboxHandle.run({
       name: setup.name,
@@ -280,6 +327,7 @@ const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle) => {
       idleTimeoutSeconds: 120,
       agent: shellSetupAgent(setup.command),
       prompt: "",
+      logging: buildRunLogging(`${setupLogPrefix}-${setup.name}`),
     });
   }
 };
@@ -288,7 +336,7 @@ const createReadyReviewSandbox = async (sandboxBranch: string) => {
   const sandboxHandle = await createReviewSandbox(sandboxBranch);
 
   try {
-    await runCheckedSandboxSetup(sandboxHandle);
+    await runCheckedSandboxSetup(sandboxHandle, sandboxBranch);
     return sandboxHandle;
   } catch (error) {
     try {
@@ -343,6 +391,7 @@ const runProfiledFindings = async ({
         completionSignal: "<promise>COMPLETE</promise>",
         agent: makePhaseAgent("review", reviewAgentModel, reviewServiceTier),
         promptFile: buildReviewPromptPath(reviewConfig, "pr-review-findings-prompt.md"),
+        logging: buildRunLogging(`review-${profile}-${cycle}`),
         promptArgs: {
           BASE_REF: baseRef,
           HANDOFF: brief,
@@ -397,6 +446,7 @@ const runProfiledRereview = async ({
         completionSignal: "<promise>COMPLETE</promise>",
         agent: makePhaseAgent("rereview", reviewAgentModel, reviewServiceTier),
         promptFile: buildReviewPromptPath(reviewConfig, "pr-review-rereview-prompt.md"),
+        logging: buildRunLogging(`rereview-${profile}-${cycle}`),
         promptArgs: {
           BASE_REF: baseRef,
           HANDOFF: brief,
@@ -421,7 +471,7 @@ const runProfiledRereview = async ({
   };
 };
 
-await mkdir(runDir, { recursive: true });
+await mkdir(path.join(runDir, "logs"), { recursive: true });
 
 const brief = await readFile(path.resolve(briefPath), "utf8");
 const reviewStandards = await readFile(
@@ -447,10 +497,12 @@ console.log(`Brief: ${briefPath}`);
 console.log(`Config: ${configPath ?? "(defaults)"}`);
 console.log(`Image: ${reviewConfig.imageName}`);
 console.log(
-  `Agent: codex (${reviewAgentModel}${reviewServiceTier ? `, service_tier=${reviewServiceTier}` : ""})`,
+  `Agent: ${selectedRunner} (${reviewAgentModel}${reviewServiceTier ? `, service_tier=${reviewServiceTier}` : ""})`,
 );
 console.log(
-  `Reasoning efforts: review=${PHASE_EFFORTS.review}, verify=${PHASE_EFFORTS.verify}, fix=${PHASE_EFFORTS.fix}, rereview=${PHASE_EFFORTS.rereview}`,
+  selectedRunner === "claude-code"
+    ? `Reasoning efforts: review=${CLAUDE_PHASE_EFFORTS.review}, verify=${CLAUDE_PHASE_EFFORTS.verify}, fix=${CLAUDE_PHASE_EFFORTS.fix}, rereview=${CLAUDE_PHASE_EFFORTS.rereview}`
+    : `Reasoning efforts: review=${PHASE_EFFORTS.review}, verify=${PHASE_EFFORTS.verify}, fix=${PHASE_EFFORTS.fix}, rereview=${PHASE_EFFORTS.rereview}`,
 );
 console.log(`Review profiles: ${reviewConfig.reviewProfiles.join(", ")}`);
 console.log(`Re-review profiles: ${reviewConfig.rereviewProfiles.join(", ")}`);
@@ -466,10 +518,10 @@ const runRecord: Record<string, unknown> = {
   imageName: reviewConfig.imageName,
   installCommand: reviewConfig.installCommand,
   promptDir: reviewConfig.promptDir,
-  agent: "codex",
+  agent: selectedRunner,
   model: reviewAgentModel,
   serviceTier: reviewServiceTier,
-  phaseEfforts: PHASE_EFFORTS,
+  phaseEfforts: selectedRunner === "claude-code" ? CLAUDE_PHASE_EFFORTS : PHASE_EFFORTS,
   phaseSandboxModes: PHASE_SANDBOX_MODES,
   reviewProfiles: reviewConfig.reviewProfiles,
   rereviewProfiles: reviewConfig.rereviewProfiles,
@@ -557,6 +609,7 @@ try {
       completionSignal: "<promise>COMPLETE</promise>",
       agent: makePhaseAgent("verify", reviewAgentModel, reviewServiceTier),
       promptFile: buildReviewPromptPath(reviewConfig, "pr-review-verify-prompt.md"),
+      logging: buildRunLogging(`verify-${cycle}`),
       promptArgs: {
         BASE_REF: baseRef,
         HANDOFF: brief,
@@ -622,6 +675,7 @@ try {
       completionSignal: "<promise>COMPLETE</promise>",
       agent: makePhaseAgent("fix", reviewAgentModel, reviewServiceTier),
       promptFile: buildReviewPromptPath(reviewConfig, "pr-review-fix-prompt.md"),
+      logging: buildRunLogging(`fix-${cycle}`),
       promptArgs: {
         BASE_REF: baseRef,
         HANDOFF: brief,

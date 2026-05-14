@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 
-import { DEFAULT_REVIEW_CONFIG } from "./config.mjs";
+import { DEFAULT_REVIEW_CONFIG, isReviewRunner, type ReviewRunner } from "./config.mjs";
 import {
   PACKAGE_MANAGERS,
   detectPackageManager,
@@ -21,7 +21,7 @@ import {
 
 const usage = [
   "Usage:",
-  "  sandcastle-review init [--force] [--package-manager pnpm|npm|bun] [--base origin/main] [--no-wizard]",
+  "  sandcastle-review init [--force] [--package-manager pnpm|npm|bun] [--runner codex|claude-code] [--base origin/main] [--no-wizard]",
   "",
   "Clean setup:",
   "  pnpm add -D @ppucc/sandcastle-review",
@@ -82,6 +82,21 @@ const parsePackageManager = (): PackageManager => {
   return packageManager;
 };
 
+const parseRunner = (): ReviewRunner => {
+  const runner = flags.get("--runner");
+
+  if (runner === undefined) {
+    return DEFAULT_REVIEW_CONFIG.runner;
+  }
+
+  if (!isReviewRunner(runner)) {
+    console.error(`Unsupported runner: ${runner}. Expected one of codex, claude-code.`);
+    process.exit(1);
+  }
+
+  return runner;
+};
+
 const canPrompt = () =>
   !flags.has("--no-wizard") &&
   !process.env.CI &&
@@ -136,6 +151,26 @@ const askPackageManager = async (
   return detectedPackageManager;
 };
 
+const askRunner = async (
+  rl: ReturnType<typeof createInterface>,
+  detectedRunner: ReviewRunner,
+) => {
+  const answer = (await rl.question(`Default review runner (codex/claude-code) [${detectedRunner}] `))
+    .trim()
+    .toLowerCase();
+
+  if (!answer) {
+    return detectedRunner;
+  }
+
+  if (isReviewRunner(answer)) {
+    return answer;
+  }
+
+  console.log(`Unsupported runner "${answer}", using ${detectedRunner}.`);
+  return detectedRunner;
+};
+
 const runCliCommand = async (commandArgs: string[]) => {
   const child = spawn(process.execPath, [process.argv[1] ?? "sandcastle-review", ...commandArgs], {
     stdio: "inherit",
@@ -150,11 +185,21 @@ const runCliCommand = async (commandArgs: string[]) => {
 };
 
 let packageManager = parsePackageManager();
+let runner = parseRunner();
 
 if (canPrompt() && !flags.has("--package-manager")) {
   const rl = createInterface({ input, output });
   try {
     packageManager = await askPackageManager(rl, packageManager);
+  } finally {
+    rl.close();
+  }
+}
+
+if (canPrompt() && !flags.has("--runner")) {
+  const rl = createInterface({ input, output });
+  try {
+    runner = await askRunner(rl, runner);
   } finally {
     rl.close();
   }
@@ -200,13 +245,16 @@ const configPath = path.join(cwd, "sandcastle.config.mjs");
 if (!existsSync(configPath) || force) {
   const config = {
     baseRef: defaultBaseRef,
+    runner,
     imageName: "sandcastle:review",
     packageManager,
     installCommand: getSandboxInstallCommand(packageManager),
     model: DEFAULT_REVIEW_CONFIG.model,
     fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
+    claudeModel: DEFAULT_REVIEW_CONFIG.claudeModel,
     fastServiceTier: DEFAULT_REVIEW_CONFIG.fastServiceTier,
     codexCliVersion: DEFAULT_REVIEW_CONFIG.codexCliVersion,
+    claudeCodeVersion: DEFAULT_REVIEW_CONFIG.claudeCodeVersion,
   };
 
   await writeFile(

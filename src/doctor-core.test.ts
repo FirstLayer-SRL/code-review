@@ -17,6 +17,7 @@ describe("buildDoctorChecks", () => {
         docker: true,
         dockerImage: true,
         codexAuth: true,
+        claudeAuth: false,
       },
     });
 
@@ -37,6 +38,7 @@ describe("buildDoctorChecks", () => {
         docker: true,
         dockerImage: true,
         codexAuth: true,
+        claudeAuth: false,
       },
     });
 
@@ -55,6 +57,7 @@ describe("buildDoctorChecks", () => {
         docker: true,
         dockerImage: true,
         codexAuth: true,
+        claudeAuth: false,
       },
     });
 
@@ -62,8 +65,28 @@ describe("buildDoctorChecks", () => {
       "git",
       "docker",
       "docker image",
-      "codex auth",
+      "runner auth",
       "review files",
     ]);
+  });
+
+  test("checks Claude Code auth when the configured runner is claude-code", () => {
+    const config = resolveReviewConfig({ runner: "claude-code" });
+    const checks = buildDoctorChecks({
+      config,
+      existingPaths: new Set(getRequiredReviewFiles(config)),
+      probes: {
+        git: true,
+        docker: true,
+        dockerImage: true,
+        codexAuth: true,
+        claudeAuth: false,
+      },
+    });
+
+    expect(checks.find((check) => check.name === "runner auth")).toMatchObject({
+      status: "fail",
+      message: "Claude Code auth directory was not found at ~/.claude.",
+    });
   });
 });

@@ -15,6 +15,7 @@ export type DoctorProbes = {
   docker: boolean;
   dockerImage: boolean;
   codexAuth: boolean;
+  claudeAuth: boolean;
 };
 
 const REQUIRED_PROMPT_FILES = [
@@ -66,11 +67,23 @@ export const buildDoctorChecks = ({
         : `Docker image ${config.imageName} was not found. Run sandcastle-review build-image.`,
     },
     {
-      name: "codex auth",
-      status: probes.codexAuth ? "ok" : "fail",
-      message: probes.codexAuth
-        ? "Codex auth file is available."
-        : "Codex auth file was not found in CODEX_HOME or ~/.codex.",
+      name: "runner auth",
+      status:
+        config.runner === "claude-code"
+          ? probes.claudeAuth
+            ? "ok"
+            : "fail"
+          : probes.codexAuth
+            ? "ok"
+            : "fail",
+      message:
+        config.runner === "claude-code"
+          ? probes.claudeAuth
+            ? "Claude Code auth directory is available."
+            : "Claude Code auth directory was not found at ~/.claude."
+          : probes.codexAuth
+            ? "Codex auth file is available."
+            : "Codex auth file was not found in CODEX_HOME or ~/.codex.",
     },
     {
       name: "review files",

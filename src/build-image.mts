@@ -5,7 +5,7 @@ import { shellEscape } from "./core.mjs";
 
 const usage = [
   "Usage:",
-  "  sandcastle-review build-image [--config sandcastle.config.mjs] [--image-name name] [--dockerfile path] [--context path] [--codex-cli-version version] [--dry-run]",
+  "  sandcastle-review build-image [--config sandcastle.config.mjs] [--image-name name] [--dockerfile path] [--context path] [--codex-cli-version version] [--claude-code-version version] [--dry-run]",
 ].join("\n");
 
 const args = process.argv.slice(2);
@@ -43,6 +43,9 @@ const effectiveConfig = resolveReviewConfig({
   ...(flags.get("--context") ? { dockerBuildContext: flags.get("--context") } : {}),
   ...(flags.get("--codex-cli-version")
     ? { codexCliVersion: flags.get("--codex-cli-version") }
+    : {}),
+  ...(flags.get("--claude-code-version")
+    ? { claudeCodeVersion: flags.get("--claude-code-version") }
     : {}),
 });
 const dockerArgs = buildDockerBuildArgs(effectiveConfig);

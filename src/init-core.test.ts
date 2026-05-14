@@ -54,12 +54,33 @@ describe("init command helpers", () => {
   });
 
   test("generates local artifact ignore rules", () => {
-    expect(getGeneratedGitignoreEntries()).toEqual([".context/"]);
+    expect(getGeneratedGitignoreEntries()).toEqual([
+      ".context/",
+      ".sandcastle/.env",
+      ".sandcastle/logs/",
+      ".sandcastle/patches/",
+      ".sandcastle/worktrees/",
+    ]);
     expect(mergeGitignoreEntries("dist/\n", getGeneratedGitignoreEntries())).toBe(
-      "dist/\n.context/\n",
+      [
+        "dist/",
+        ".context/",
+        ".sandcastle/.env",
+        ".sandcastle/logs/",
+        ".sandcastle/patches/",
+        ".sandcastle/worktrees/",
+        "",
+      ].join("\n"),
     );
     expect(mergeGitignoreEntries(".context/*\n", getGeneratedGitignoreEntries())).toBe(
-      ".context/*\n",
+      [
+        ".context/*",
+        ".sandcastle/.env",
+        ".sandcastle/logs/",
+        ".sandcastle/patches/",
+        ".sandcastle/worktrees/",
+        "",
+      ].join("\n"),
     );
   });
 

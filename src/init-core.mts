@@ -46,7 +46,13 @@ export const getGeneratedScripts = () => ({
   "review:clean": "sandcastle-review cleanup",
 });
 
-export const getGeneratedGitignoreEntries = () => [".context/"];
+export const getGeneratedGitignoreEntries = () => [
+  ".context/",
+  ".sandcastle/.env",
+  ".sandcastle/logs/",
+  ".sandcastle/patches/",
+  ".sandcastle/worktrees/",
+];
 
 const normalizesGitignoreEntry = (line: string, entry: string) => {
   const normalizedLine = line.trim().replace(/^\//, "");

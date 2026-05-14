@@ -12,15 +12,18 @@ describe("resolveReviewConfig", () => {
   test("keeps prototype-compatible defaults when no config is provided", () => {
     expect(resolveReviewConfig()).toMatchObject({
       baseRef: "origin/main",
+      runner: "codex",
       imageName: "sandcastle:review",
       installCommand:
         "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
       model: "gpt-5.5",
       fastModel: "gpt-5.5",
+      claudeModel: "claude-opus-4-6",
       fastServiceTier: "fast",
       promptDir: PACKAGE_TEMPLATES_DIR,
       dockerfilePath: `${PACKAGE_TEMPLATES_DIR}/Dockerfile`,
       codexCliVersion: "0.130.0",
+      claudeCodeVersion: "latest",
       pnpmStoreHostPath: ".context/sandcastle/pnpm-store-linux",
     });
   });
@@ -29,6 +32,7 @@ describe("resolveReviewConfig", () => {
     const config = resolveReviewConfig({
       baseRef: "origin/main",
       imageName: "sandcastle:review",
+      runner: "claude-code",
       model: "gpt-5.4",
       promptDir: "review/prompts",
     });
@@ -36,6 +40,7 @@ describe("resolveReviewConfig", () => {
     expect(config).toMatchObject({
       baseRef: "origin/main",
       imageName: "sandcastle:review",
+      runner: "claude-code",
       model: "gpt-5.4",
       promptDir: "review/prompts",
       fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
@@ -49,6 +54,9 @@ describe("resolveReviewConfig", () => {
     );
     expect(() => resolveReviewConfig({ baseRef: "" })).toThrow(
       "sandcastle config baseRef must be a non-empty string.",
+    );
+    expect(() => resolveReviewConfig({ runner: "cursor" })).toThrow(
+      "sandcastle config runner must be one of codex, claude-code.",
     );
   });
 });
@@ -73,6 +81,7 @@ describe("buildDockerBuildArgs", () => {
       resolveReviewConfig({
         imageName: "sandcastle:review",
         codexCliVersion: "0.131.0",
+        claudeCodeVersion: "2.1.0",
       }),
       { uid: 501, gid: 20 },
     );
@@ -87,6 +96,8 @@ describe("buildDockerBuildArgs", () => {
       "AGENT_GID=20",
       "--build-arg",
       "CODEX_CLI_VERSION=0.131.0",
+      "--build-arg",
+      "CLAUDE_CODE_VERSION=2.1.0",
       "-f",
       `${PACKAGE_TEMPLATES_DIR}/Dockerfile`,
       PACKAGE_TEMPLATES_DIR,

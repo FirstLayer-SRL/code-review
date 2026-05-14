@@ -27,7 +27,9 @@ RUN set -eux; \
 # Install Codex CLI (run as root before USER agent). Update this pin only with
 # corresponding review-runner parser and flag contract verification.
 ARG CODEX_CLI_VERSION=0.130.0
+ARG CLAUDE_CODE_VERSION=latest
 RUN npm install -g "@openai/codex@${CODEX_CLI_VERSION}"
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 RUN npm install -g bun@1.3.13
 RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
 
