@@ -160,7 +160,7 @@ const ALLOWED_REREVIEW_STOP_REASONS = new Set([
 const ALLOWED_FIX_VERIFICATION_RESULTS = new Set(["passed", "failed", "not_run"]);
 const DEFAULT_PUBLISHABLE_STOP_REASONS = new Set(["clean", "no_findings", "no_valid_findings"]);
 export const SANDBOX_REPO_DIR = "/home/agent/workspace";
-export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.sandcastle/sandbox-git`;
+export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.context/sandcastle/sandbox-git`;
 export const DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES = [
   "*KEY*",
   "*SECRET*",

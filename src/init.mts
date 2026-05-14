@@ -1,10 +1,9 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import { fileURLToPath } from "node:url";
 
 import { DEFAULT_REVIEW_CONFIG } from "./config.mjs";
 import {
@@ -62,10 +61,6 @@ if (flags.has("--help") || flags.has("-h")) {
 
 const force = flags.has("--force");
 const cwd = process.cwd();
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-const packageRoot = path.resolve(moduleDir, "..");
-const templatesDir = path.join(packageRoot, "templates");
-const projectSandcastleDir = path.join(cwd, ".sandcastle");
 const defaultBaseRef = flags.get("--base") ?? DEFAULT_REVIEW_CONFIG.baseRef;
 
 const parsePackageManager = (): PackageManager => {
@@ -163,20 +158,6 @@ if (canPrompt() && !flags.has("--package-manager")) {
   }
 }
 
-const ensureCopy = async (templateName: string, targetRelativePath: string) => {
-  const targetPath = path.join(cwd, targetRelativePath);
-  const existed = existsSync(targetPath);
-
-  if (existed && !force) {
-    console.log(`skip ${targetRelativePath} (already exists)`);
-    return;
-  }
-
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  await copyFile(path.join(templatesDir, templateName), targetPath);
-  console.log(`${existed ? "write" : "create"} ${targetRelativePath}`);
-};
-
 const updatePackageJson = async () => {
   const packageJsonPath = path.join(cwd, "package.json");
 
@@ -199,17 +180,6 @@ const updatePackageJson = async () => {
   console.log("update package.json scripts");
 };
 
-await mkdir(projectSandcastleDir, { recursive: true });
-await ensureCopy("Dockerfile", ".sandcastle/Dockerfile");
-await ensureCopy("pr-review-findings-prompt.md", ".sandcastle/pr-review-findings-prompt.md");
-await ensureCopy("pr-review-verify-prompt.md", ".sandcastle/pr-review-verify-prompt.md");
-await ensureCopy("pr-review-fix-prompt.md", ".sandcastle/pr-review-fix-prompt.md");
-await ensureCopy("pr-review-rereview-prompt.md", ".sandcastle/pr-review-rereview-prompt.md");
-await ensureCopy("REVIEW_STANDARDS.md", ".sandcastle/REVIEW_STANDARDS.md");
-await ensureCopy("pr-review-brief.md", ".sandcastle/pr-review-brief.md");
-await ensureCopy("env.example", ".sandcastle/.env.example");
-await ensureCopy("gitignore", ".sandcastle/.gitignore");
-
 const configPath = path.join(cwd, "sandcastle.config.mjs");
 if (!existsSync(configPath) || force) {
   const config = {
@@ -221,9 +191,6 @@ if (!existsSync(configPath) || force) {
     model: DEFAULT_REVIEW_CONFIG.model,
     fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
     fastServiceTier: DEFAULT_REVIEW_CONFIG.fastServiceTier,
-    promptDir: DEFAULT_REVIEW_CONFIG.promptDir,
-    dockerfilePath: DEFAULT_REVIEW_CONFIG.dockerfilePath,
-    dockerBuildContext: DEFAULT_REVIEW_CONFIG.dockerBuildContext,
     codexCliVersion: DEFAULT_REVIEW_CONFIG.codexCliVersion,
   };
 

@@ -685,7 +685,6 @@ try {
       break;
     }
 
-    const preFixSha = await execTrimmed("git", ["rev-parse", branch]);
     const fixResult = await sandbox.run({
       name: `fix-${cycle}`,
       maxIterations: 10,

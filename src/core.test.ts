@@ -651,12 +651,12 @@ describe("writable sandbox git mounts", () => {
     });
 
     expect(plan.gitFileContent).toBe(
-      "gitdir: /home/agent/workspace/.sandcastle/sandbox-git/worktrees/sandcastle-pr-review-run\n",
+      "gitdir: /home/agent/workspace/.context/sandcastle/sandbox-git/worktrees/sandcastle-pr-review-run\n",
     );
     expect(plan.mounts).toEqual([
       {
         hostPath: "/repo/.git",
-        sandboxPath: "/home/agent/workspace/.sandcastle/sandbox-git",
+        sandboxPath: "/home/agent/workspace/.context/sandcastle/sandbox-git",
       },
       {
         hostPath: "/repo/worktree/.context/review-runs/run/sandbox.git",
@@ -676,7 +676,7 @@ describe("writable sandbox git mounts", () => {
 
     expect(plan.mounts[0]).toEqual({
       hostPath: "/repo/.git",
-      sandboxPath: "/home/agent/workspace/.sandcastle/sandbox-git",
+      sandboxPath: "/home/agent/workspace/.context/sandcastle/sandbox-git",
     });
   });
 

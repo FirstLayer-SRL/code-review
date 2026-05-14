@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export type ReviewConfig = {
   baseRef: string;
@@ -26,9 +26,13 @@ export type ReviewConfig = {
 
 export type RawReviewConfig = Partial<ReviewConfig>;
 
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const packageRoot = path.resolve(moduleDir, "..");
+export const PACKAGE_TEMPLATES_DIR = path.join(packageRoot, "templates");
+
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   baseRef: "origin/main",
-  imageName: "sandcastle:kathmandu",
+  imageName: "sandcastle:review",
   packageManager: "pnpm",
   installCommand:
     "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
@@ -36,12 +40,12 @@ export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   model: "gpt-5.5",
   fastModel: "gpt-5.5",
   fastServiceTier: "fast",
-  promptDir: ".sandcastle",
-  dockerfilePath: ".sandcastle/Dockerfile",
-  dockerBuildContext: ".sandcastle",
+  promptDir: PACKAGE_TEMPLATES_DIR,
+  dockerfilePath: path.join(PACKAGE_TEMPLATES_DIR, "Dockerfile"),
+  dockerBuildContext: PACKAGE_TEMPLATES_DIR,
   codexCliVersion: "0.130.0",
-  envPath: ".sandcastle/.env",
-  pnpmStoreHostPath: ".sandcastle/pnpm-store-linux",
+  envPath: ".context/sandcastle/.env",
+  pnpmStoreHostPath: ".context/sandcastle/pnpm-store-linux",
   pnpmStorePath: "/.pnpm-store",
   maxCycles: 12,
   reviewProfiles: ["security", "correctness", "tests", "architecture"],
@@ -213,7 +217,10 @@ export const loadReviewConfig = async ({
 export const buildReviewPromptPath = (
   config: Pick<ReviewConfig, "promptDir">,
   promptName: string,
-) => `./${path.join(config.promptDir, promptName)}`;
+) => {
+  const promptPath = path.join(config.promptDir, promptName);
+  return path.isAbsolute(promptPath) ? promptPath : `./${promptPath}`;
+};
 
 export const buildDockerBuildArgs = (
   config: Pick<

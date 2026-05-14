@@ -23,8 +23,9 @@ Install the package once in the project that should use Sandcastle review:
 pnpm add -D @ppucc/sandcastle-review
 ```
 
-Initialize the project. This creates `.sandcastle/`, `sandcastle.config.mjs`,
-and clean package scripts:
+Initialize the project. This writes clean package scripts and a small
+`sandcastle.config.mjs`; prompts and Dockerfile stay inside the installed npm
+package:
 
 ```bash
 pnpm exec sandcastle-review init
@@ -81,9 +82,10 @@ After `init`, each package manager can use the same generated scripts:
 ```
 
 `sandcastle-review init` detects the package manager from the lockfile, writes
-the review configuration, then offers an interactive wizard. If you choose to
-build the image, it can also launch the first review and ask for the base
-branch/ref. Use `--no-wizard` for CI or fully non-interactive setup:
+the review configuration, then offers an interactive wizard. It does not copy
+runtime files into the project. If you choose to build the image, it can also
+launch the first review and ask for the base branch/ref. Use `--no-wizard` for
+CI or fully non-interactive setup:
 
 ```bash
 pnpm exec sandcastle-review init --no-wizard --base origin/main
@@ -93,8 +95,9 @@ pnpm exec sandcastle-review init --no-wizard --base origin/main
 
 `sandcastle-review init` writes `sandcastle.config.mjs`. Without a config file,
 `run` keeps the default review settings, including `origin/main`,
-`sandcastle:kathmandu`, the pnpm install command, Codex model defaults, prompt
-paths under `.sandcastle`, and PR creation enabled.
+`sandcastle:review`, the pnpm install command, Codex model defaults, prompt
+and Dockerfile paths inside `node_modules/@ppucc/sandcastle-review`, and PR
+creation enabled.
 
 Project config can override:
 
@@ -108,9 +111,10 @@ export default {
   model: "gpt-5.5",
   fastModel: "gpt-5.5",
   fastServiceTier: "fast",
-  promptDir: ".sandcastle",
-  dockerfilePath: ".sandcastle/Dockerfile",
-  dockerBuildContext: ".sandcastle",
+  // Optional overrides. By default these come from the installed npm package.
+  promptDir: "review/prompts",
+  dockerfilePath: "review/Dockerfile",
+  dockerBuildContext: "review",
   codexCliVersion: "0.130.0",
 };
 ```
