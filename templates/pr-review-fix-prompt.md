@@ -25,6 +25,16 @@ Do not broaden scope into advisory hardening, generic test coverage, or refactor
 {{VERDICTS_JSON}}
 ```
 
+# Prior Cycle Context
+
+Use this machine-readable memory to avoid re-fixing stale or duplicate issues:
+
+```json
+{{PRIOR_CYCLE_CONTEXT_JSON}}
+```
+
+Only fix findings that the current verifier marked `valid`. Prior cycle context is provided so you can recognize duplicate/stale symptoms and keep the patch narrowly focused.
+
 # Current Branch Context
 
 ## Status
@@ -53,7 +63,14 @@ Do not broaden scope into advisory hardening, generic test coverage, or refactor
 2. Make the smallest correct fix for each valid finding.
 3. Add or update focused tests when the risk justifies it.
 4. Run the narrowest useful verification first, then broader checks if practical.
-5. Commit the fix if you changed files.
+5. If you changed files for any fixed finding, commit the fix before producing the final `<fix_summary>`.
+
+Commit contract:
+
+- Run `git status --short` after editing.
+- If there are changes for fixed findings, run `git add -A` and `git commit -m "fix: address review findings"`.
+- Do not list a fingerprint in `fixedFingerprints` unless the corresponding fix is present in a successful commit on this branch.
+- If `git commit` fails, fix the Git/sandbox problem and retry before final output. Do not finish with uncommitted fixes.
 
 The full patch is intentionally not embedded in this prompt. Inspect targeted diffs with commands like:
 

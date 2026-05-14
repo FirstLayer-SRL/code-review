@@ -15,6 +15,7 @@ import {
   assertValidFindingsOutput,
   buildCachedPnpmInstallCommand,
   buildCheckedSetupScript,
+  buildCyclePromptContext,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
@@ -30,6 +31,7 @@ import {
   isReviewRuntimeWorktreePathForWorkspace,
   parseGitWorktrees,
   resolveParentGitDir,
+  validateFixerCommitContract,
   withSidecarSandbox,
   validateVerifierVerdicts,
 } from "./core.mjs";
@@ -511,6 +513,90 @@ describe("assertValidFixSummaryOutput", () => {
         validFingerprints,
       ),
     ).toThrow("Fix summary omitted valid fingerprint: src/beta.ts:20:second");
+  });
+});
+
+describe("validateFixerCommitContract", () => {
+  test("rejects fixed findings when the fixer produced no commits", () => {
+    expect(
+      validateFixerCommitContract(
+        {
+          summary: "Fixed one finding.",
+          fixedFingerprints: ["src/alpha.ts:10:first"],
+          skippedFingerprints: [],
+          verification: [],
+        },
+        [],
+      ),
+    ).toEqual(["Fixer marked 1 finding(s) fixed but produced no commits."]);
+  });
+
+  test("accepts skipped-only summaries without commits", () => {
+    expect(
+      validateFixerCommitContract(
+        {
+          summary: "Skipped the valid finding.",
+          fixedFingerprints: [],
+          skippedFingerprints: [
+            {
+              fingerprint: "src/alpha.ts:10:first",
+              reason: "Could not reproduce.",
+            },
+          ],
+          verification: [],
+        },
+        [],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("buildCyclePromptContext", () => {
+  test("summarizes prior cycle state for prompt context", () => {
+    const result = buildCyclePromptContext({
+      cycle: 2,
+      findings: candidateFindings,
+      verdicts: {
+        verdicts: [
+          {
+            fingerprint: "src/alpha.ts:10:first",
+            verdict: "valid",
+          },
+          {
+            fingerprint: "src/beta.ts:20:second",
+            verdict: "already_fixed",
+          },
+        ],
+      },
+      fixSummary: {
+        summary: "Fixed alpha.",
+        fixedFingerprints: ["src/alpha.ts:10:first"],
+        skippedFingerprints: [],
+        verification: [],
+      },
+      rereview: {
+        summary: "Clean.",
+        allValidFindingsResolved: true,
+        remainingFindings: [],
+        stopReason: "clean",
+      },
+    });
+
+    expect(result).toMatchObject({
+      cycle: 2,
+      validFindings: [
+        {
+          fingerprint: "src/alpha.ts:10:first",
+          title: "First finding",
+          affectedFiles: ["src/alpha.ts"],
+        },
+      ],
+      fixedFingerprints: ["src/alpha.ts:10:first"],
+      resolvedFingerprints: ["src/alpha.ts:10:first"],
+      alreadyFixedFingerprints: ["src/beta.ts:20:second"],
+      falsePositiveFingerprints: [],
+      remainingFindings: [],
+    });
   });
 });
 

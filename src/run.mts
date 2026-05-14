@@ -16,6 +16,7 @@ import {
   assertValidRereviewOutput,
   buildCachedPnpmInstallCommand,
   buildCheckedSetupScript,
+  buildCyclePromptContext,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
@@ -28,12 +29,14 @@ import {
   withSidecarSandbox,
   type CodexEffort,
   type CodexSandboxMode,
+  type CyclePromptContext,
   type Finding,
   type FindingsOutput,
   type FixSummary,
   type ProfiledOutput,
   type RereviewOutput,
   validateVerifierVerdicts,
+  validateFixerCommitContract,
   type VerdictsOutput,
 } from "./core.mjs";
 import {
@@ -212,15 +215,27 @@ const sandboxInstallCommand = usesDefaultCachedPnpmInstall
   : reviewConfig.installCommand;
 const sandboxSetupCommands = [
   {
-    name: "sandbox-setup",
-    command: [
-      "git config --global --add safe.directory /home/agent/workspace",
-      sandboxInstallCommand,
-    ].join("\n"),
+    name: "sandbox-setup-safe-directory",
+    command: "git config --global --add safe.directory /home/agent/workspace",
+  },
+  {
+    name: "sandbox-setup-git-writable",
+    command:
+      'probe_ref="refs/review-sandbox-write-probe/{{SANDBOX_BRANCH_SLUG}}"; git update-ref "$probe_ref" HEAD; git update-ref -d "$probe_ref"',
+  },
+  {
+    name: "sandbox-setup-install",
+    command: sandboxInstallCommand,
   },
 ] as const;
 
 const stringify = (value: unknown) => JSON.stringify(value, null, 2);
+let cyclePromptContexts: CyclePromptContext[] = [];
+
+const buildPriorCycleContextJson = () =>
+  stringify({
+    priorCycles: cyclePromptContexts,
+  });
 
 const writeJson = (fileName: string, value: unknown) =>
   writeFile(path.join(runDir, fileName), `${stringify(value)}\n`);
@@ -406,12 +421,14 @@ const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle, sandboxBranc
   const setupLogPrefix = createReviewWorktreeName(sandboxBranch);
 
   for (const setup of sandboxSetupCommands) {
+    const command = setup.command.replaceAll("{{SANDBOX_BRANCH_SLUG}}", setupLogPrefix);
+
     await sandboxHandle.run({
       name: setup.name,
       maxIterations: 1,
       completionSignal: "<promise>COMPLETE</promise>",
       idleTimeoutSeconds: 120,
-      agent: shellSetupAgent(setup.command),
+      agent: shellSetupAgent(command),
       prompt: "",
       logging: buildRunLogging(`${setupLogPrefix}-${setup.name}`),
     });
@@ -483,6 +500,7 @@ const runProfiledFindings = async ({
           HANDOFF: brief,
           REVIEW_PROFILE: profile,
           REVIEW_STANDARDS: reviewStandards,
+          PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
         },
       }),
   });
@@ -541,6 +559,7 @@ const runProfiledRereview = async ({
           FIX_SUMMARY_JSON: stringify(fixSummary),
           REREVIEW_PROFILE: profile,
           REVIEW_STANDARDS: reviewStandards,
+          PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
         },
       }),
   });
@@ -702,6 +721,7 @@ try {
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
         REVIEW_STANDARDS: reviewStandards,
+        PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
       },
     });
 
@@ -746,10 +766,13 @@ try {
 
     if (validFingerprints.size === 0) {
       console.log("Verifier found no valid findings. Stopping.");
+      const cyclePromptContext = buildCyclePromptContext({ cycle, findings, verdicts });
+      cyclePromptContexts = [...cyclePromptContexts, cyclePromptContext];
       (runRecord.cycles as unknown[]).push({
         cycle,
         findings,
         verdicts,
+        cyclePromptContext,
         stopReason: "no_valid_findings",
       });
       finalStopReason = "no_valid_findings";
@@ -769,6 +792,7 @@ try {
         FINDINGS_JSON: stringify(findings),
         VERDICTS_JSON: stringify(verdicts),
         REVIEW_STANDARDS: reviewStandards,
+        PRIOR_CYCLE_CONTEXT_JSON: buildPriorCycleContextJson(),
       },
     });
     fixerCommitShas.push(...fixResult.commits.map((commit) => commit.sha));
@@ -780,10 +804,16 @@ try {
         extractTaggedJson<unknown>(fixResult.stdout, "fix_summary"),
         validFingerprints,
       );
+      const commitContractErrors = validateFixerCommitContract(fixSummary, fixResult.commits);
+
+      if (commitContractErrors.length > 0) {
+        throw new Error(commitContractErrors.join(" "));
+      }
+
       await writeJson(`cycle-${cycle}-fix-summary.json`, fixSummary);
     } catch (error) {
       const fixSummaryErrors = [getExecErrorMessage(error)];
-      console.log("Fixer output was not machine-readable. Stopping.");
+      console.log("Fixer output or commit contract failed. Stopping.");
       await writeJson(`cycle-${cycle}-fix-summary-errors.json`, fixSummaryErrors);
       (runRecord.cycles as unknown[]).push({
         cycle,
@@ -823,6 +853,14 @@ try {
 
     rereview = aggregateRereviews(rereviewOutputs);
     await writeJson(`cycle-${cycle}-aggregated-rereview.json`, rereview);
+    const cyclePromptContext = buildCyclePromptContext({
+      cycle,
+      findings,
+      verdicts,
+      fixSummary,
+      rereview,
+    });
+    cyclePromptContexts = [...cyclePromptContexts, cyclePromptContext];
 
     if (rereviewErrors.length > 0) {
       console.log("One or more re-review profiles failed. Stopping.");
@@ -836,6 +874,7 @@ try {
         rereviewOutputs,
         rereviewErrors,
         rereview,
+        cyclePromptContext,
         commits: fixResult.commits,
         stopReason: "verification_blocked",
       });
@@ -851,6 +890,7 @@ try {
       fixSummary,
       rereviewOutputs,
       rereview,
+      cyclePromptContext,
       commits: fixResult.commits,
     });
 

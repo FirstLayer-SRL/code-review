@@ -14,6 +14,16 @@ You did not produce the findings below. Your job is to decide whether each findi
 {{FINDINGS_JSON}}
 ```
 
+# Prior Cycle Context
+
+Use this machine-readable memory when classifying candidates:
+
+```json
+{{PRIOR_CYCLE_CONTEXT_JSON}}
+```
+
+If a candidate repeats a prior `resolvedFingerprints`, `alreadyFixedFingerprints`, or `falsePositiveFingerprints` issue without new code evidence, classify it as `already_fixed` or `false_positive` rather than `valid`. Treat prior context as a duplicate-suppression aid, not as proof by itself; still inspect the relevant current code before deciding.
+
 # Review Standards
 
 {{REVIEW_STANDARDS}}
@@ -66,6 +76,7 @@ Classify each finding as:
 Prefer `false_positive` over `valid` when the evidence does not actually prove the bug.
 This pipeline must not require human intervention. If a finding depends on unavailable product, design, policy, or external context, classify it as `false_positive` unless the code evidence is strong enough to mark it `valid`.
 Apply the review standards strictly. Real but non-blocking advice should be `false_positive`, with rationale explaining that it is advisory rather than fixer input.
+Prefer collapsing duplicate candidates into non-valid verdicts once one root cause is already represented by a valid finding.
 
 # Output
 

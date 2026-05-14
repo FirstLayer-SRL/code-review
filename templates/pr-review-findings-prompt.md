@@ -23,6 +23,16 @@ Stay within your profile, but still report any severe issue you discover.
 
 {{HANDOFF}}
 
+# Prior Cycle Context
+
+Use this machine-readable memory to reduce duplicate review noise across cycles:
+
+```json
+{{PRIOR_CYCLE_CONTEXT_JSON}}
+```
+
+If a prior cycle already lists a finding as `resolvedFingerprints`, `alreadyFixedFingerprints`, or `falsePositiveFingerprints`, do not report it again unless you can point to a concrete regression in the current branch state. If a prior cycle lists `remainingFindings`, focus on whether those exact issues still remain before expanding into new territory.
+
 # Current Branch Context
 
 ## Status
@@ -64,6 +74,10 @@ Review enough file-level diffs to substantiate every finding you return. Do not 
 # Scope Check
 
 Before reporting findings, infer the intended scope from the handoff, commits, and diff stat. Use that scope to suppress advisory findings and unrelated hardening. Report scope drift only when it creates a concrete risk or leaves requested behavior incomplete.
+
+# Noise Control
+
+Prefer fewer, higher-confidence findings over broad issue lists. Group one root cause into one finding even if it affects multiple files. Do not split duplicates by reviewer profile, line movement, or symptom wording.
 
 # Review Criteria
 
