@@ -7,7 +7,7 @@ Do not broaden scope into advisory hardening, generic test coverage, or refactor
 
 # Review Standards
 
-!`cat {{REVIEW_STANDARDS_PATH}}`
+{{REVIEW_STANDARDS}}
 
 # Handoff
 

@@ -17,7 +17,7 @@ This pipeline must not require human intervention. Use `verification_blocked` on
 
 # Review Standards
 
-!`cat {{REVIEW_STANDARDS_PATH}}`
+{{REVIEW_STANDARDS}}
 
 # Handoff
 

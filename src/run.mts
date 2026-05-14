@@ -1,4 +1,4 @@
-import * as sandcastle from "@ai-hero/sandcastle";
+import * as runtime from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { execFile as execFileWithCallback } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -17,15 +17,13 @@ import {
   buildCheckedSetupScript,
   buildCodexPrintCommand,
   buildWritableGitMountPlan,
-  createReviewPullRequest,
-  createSandcastleWorktreeName,
+  createReviewWorktreeName,
   createSidecarBranchName,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
   extractTaggedJson,
   shellEscape,
-  isSandcastleReviewBranch,
-  verifyRemoteBaseContainsSha,
+  isReviewBranch,
   withSidecarSandbox,
   type CodexEffort,
   type CodexSandboxMode,
@@ -40,17 +38,19 @@ import {
 import {
   DEFAULT_REVIEW_CONFIG,
   buildReviewPromptPath,
+  isReviewRunner,
   loadReviewConfig,
+  type ReviewRunner,
 } from "./config.mjs";
 
 const execFile = promisify(execFileWithCallback);
-const SENSITIVE_SANDBOX_ENV_KEYS = ["OPENAI_API_KEY", "GH_TOKEN"] as const;
+const BLOCKED_SANDBOX_ENV_KEYS = ["ANTHROPIC_API_KEY", "GH_TOKEN", "OPENAI_API_KEY"] as const;
 const MAX_SANDBOX_SIGNAL_LISTENERS = 64;
 
 process.setMaxListeners(Math.max(process.getMaxListeners(), MAX_SANDBOX_SIGNAL_LISTENERS));
 
-type AgentProvider = ReturnType<typeof sandcastle.codex>;
-type SandboxHandle = Awaited<ReturnType<typeof sandcastle.createSandbox>>;
+type AgentProvider = ReturnType<typeof runtime.codex>;
+type SandboxHandle = Awaited<ReturnType<typeof runtime.createSandbox>>;
 type ReviewPhase = "review" | "verify" | "fix" | "rereview";
 
 const PHASE_EFFORTS = {
@@ -59,6 +59,12 @@ const PHASE_EFFORTS = {
   fix: "high",
   rereview: "xhigh",
 } as const satisfies Record<ReviewPhase, CodexEffort>;
+const CLAUDE_PHASE_EFFORTS = {
+  review: "max",
+  verify: "high",
+  fix: "high",
+  rereview: "max",
+} as const;
 const PHASE_SANDBOX_MODES = {
   review: "read-only",
   verify: "read-only",
@@ -66,47 +72,9 @@ const PHASE_SANDBOX_MODES = {
   rereview: "read-only",
 } as const satisfies Record<ReviewPhase, CodexSandboxMode>;
 
-const parseEnvFile = (filePath: string): Record<string, string> => {
-  if (!existsSync(filePath)) {
-    return {};
-  }
-
-  const values: Record<string, string> = {};
-
-  for (const rawLine of readFileSync(filePath, "utf8").split(/\r?\n/)) {
-    const line = rawLine.trim();
-
-    if (!line || line.startsWith("#")) {
-      continue;
-    }
-
-    const normalizedLine = line.startsWith("export ") ? line.slice("export ".length).trim() : line;
-    const separatorIndex = normalizedLine.indexOf("=");
-
-    if (separatorIndex <= 0) {
-      continue;
-    }
-
-    const key = normalizedLine.slice(0, separatorIndex).trim();
-    let value = normalizedLine.slice(separatorIndex + 1).trim();
-
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-
-    values[key] = value;
-  }
-
-  return values;
-};
-
-let sandcastleEnv: Record<string, string> = {};
 let codexAuthPayload = "";
 let sandboxStartupEnv: Record<string, string> = {};
-let hostGitHubCliEnv: NodeJS.ProcessEnv = process.env;
+let selectedRunner: ReviewRunner = DEFAULT_REVIEW_CONFIG.runner;
 
 const codexAgent = ({
   model,
@@ -119,7 +87,7 @@ const codexAgent = ({
   sandboxMode: CodexSandboxMode;
   serviceTier?: string;
 }): AgentProvider => {
-  const base = sandcastle.codex(model, { effort });
+  const base = runtime.codex(model, { effort });
 
   return {
     ...base,
@@ -139,21 +107,22 @@ const codexAgent = ({
 };
 
 const makePhaseAgent = (phase: ReviewPhase, model: string, serviceTier?: string) =>
-  codexAgent({
-    model,
-    serviceTier,
-    effort: PHASE_EFFORTS[phase],
-    sandboxMode: PHASE_SANDBOX_MODES[phase],
-  });
+  selectedRunner === "claude-code"
+    ? runtime.claudeCode(model, { effort: CLAUDE_PHASE_EFFORTS[phase] })
+    : codexAgent({
+        model,
+        serviceTier,
+        effort: PHASE_EFFORTS[phase],
+        sandboxMode: PHASE_SANDBOX_MODES[phase],
+      });
 
 const usage = [
   "Usage:",
-  `  sandcastle-review run [--config sandcastle.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--model model-id] [--fast] [--no-pr] [--allow-review-branch]`,
+  `  review run [--config review.config.mjs] [--base ${DEFAULT_REVIEW_CONFIG.baseRef}] [--cycles ${DEFAULT_REVIEW_CONFIG.maxCycles}] [--brief path/to/brief.md] [--runner codex|claude-code] [--model model-id] [--fast] [--allow-review-branch]`,
   "",
   "Example:",
-  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
-  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --fast`,
-  `  sandcastle-review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --no-pr`,
+  `  review run --base ${DEFAULT_REVIEW_CONFIG.baseRef}`,
+  `  review run --base ${DEFAULT_REVIEW_CONFIG.baseRef} --fast`,
 ].join("\n");
 
 const args = process.argv.slice(2);
@@ -208,17 +177,27 @@ const validateBaseRef = (value: string) => {
 };
 
 const baseRef = validateBaseRef(flags.get("--base") ?? reviewConfig.baseRef);
+const runnerFlag = flags.get("--runner");
+if (runnerFlag !== undefined && !isReviewRunner(runnerFlag)) {
+  throw new Error(`Invalid --runner value "${runnerFlag}". Use codex or claude-code.`);
+}
+selectedRunner = runnerFlag ?? reviewConfig.runner;
 const cycles = Number.parseInt(flags.get("--cycles") ?? String(reviewConfig.maxCycles), 10);
 const maxCycles = Number.isFinite(cycles) && cycles > 0 ? cycles : 1;
 const useFastServiceTier = flags.has("--fast");
-const reviewServiceTier = useFastServiceTier ? reviewConfig.fastServiceTier : undefined;
+const reviewServiceTier =
+  selectedRunner === "codex" && useFastServiceTier ? reviewConfig.fastServiceTier : undefined;
 const reviewAgentModel =
-  flags.get("--model") ?? (useFastServiceTier ? reviewConfig.fastModel : reviewConfig.model);
-const shouldCreatePr = reviewConfig.createPr && !flags.has("--no-pr");
+  flags.get("--model") ??
+  (selectedRunner === "claude-code"
+    ? reviewConfig.claudeModel
+    : useFastServiceTier
+      ? reviewConfig.fastModel
+      : reviewConfig.model);
 const allowReviewBranch = flags.has("--allow-review-branch");
 const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
 const runDir = path.join(".context", "review-runs", runId);
-const branch = `sandcastle/pr-review/${runId}`;
+const branch = `review/run/${runId}`;
 const SANDBOX_PNPM_STORE_HOST_PATH = path.resolve(reviewConfig.pnpmStoreHostPath);
 const SANDBOX_PNPM_STORE_PATH = reviewConfig.pnpmStorePath;
 const sandboxSetupCommands = [
@@ -233,10 +212,20 @@ const sandboxSetupCommands = [
 ] as const;
 
 const stringify = (value: unknown) => JSON.stringify(value, null, 2);
-const reviewStandardsPathArg = shellEscape(path.join(reviewConfig.promptDir, "REVIEW_STANDARDS.md"));
 
 const writeJson = (fileName: string, value: unknown) =>
   writeFile(path.join(runDir, fileName), `${stringify(value)}\n`);
+
+const buildRunLogPath = (name: string) => {
+  const safeName = name.replace(/[^A-Za-z0-9._-]/g, "-");
+  return path.join(runDir, "logs", `${safeName}.log`);
+};
+
+const buildRunLogging = (name: string) =>
+  ({
+    type: "file",
+    path: buildRunLogPath(name),
+  }) as const;
 
 const execTrimmed = async (command: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
   const { stdout } = await execFile(command, args, options);
@@ -252,9 +241,6 @@ const getExecErrorMessage = (error: unknown) => {
   return String(error);
 };
 
-sandcastleEnv = parseEnvFile(path.resolve(reviewConfig.envPath));
-
-const resolveConfiguredSecret = (key: string) => sandcastleEnv[key] || process.env[key] || "";
 const hostCodexHome = process.env.CODEX_HOME
   ? path.resolve(process.env.CODEX_HOME)
   : path.join(homedir(), ".codex");
@@ -262,35 +248,24 @@ const codexAuthPath = path.join(hostCodexHome, "auth.json");
 const codexAuthJson = existsSync(codexAuthPath) ? readFileSync(codexAuthPath, "utf8") : undefined;
 codexAuthPayload = codexAuthJson ? Buffer.from(codexAuthJson).toString("base64") : "";
 sandboxStartupEnv = Object.fromEntries(
-  [...new Set([...Object.keys(sandcastleEnv), ...SENSITIVE_SANDBOX_ENV_KEYS])].map((key) => [key, ""]),
+  BLOCKED_SANDBOX_ENV_KEYS.map((key) => [key, ""]),
 );
-hostGitHubCliEnv = {
-  ...process.env,
-  ...(resolveConfiguredSecret("GH_TOKEN") ? { GH_TOKEN: resolveConfiguredSecret("GH_TOKEN") } : {}),
-};
 
-const preflightGitHubCli = async () => {
-  try {
-    await execFile("gh", ["--version"], { env: hostGitHubCliEnv });
-  } catch (error) {
-    throw new Error(
-      `Host GitHub CLI is required to create the review PR. Install gh or run with --no-pr. ${getExecErrorMessage(error)}`,
-    );
-  }
-
-  try {
-    await execFile("gh", ["auth", "status", "--hostname", "github.com"], { env: hostGitHubCliEnv });
-  } catch (error) {
-    throw new Error(
-      `Host GitHub CLI is not authenticated for github.com. Authenticate gh on the host, set GH_TOKEN in ${reviewConfig.envPath}, or run with --no-pr. ${getExecErrorMessage(error)}`,
-    );
-  }
-};
+const hostClaudeHome = path.join(homedir(), ".claude");
+const claudeCredentialMounts = () =>
+  selectedRunner === "claude-code" && existsSync(hostClaudeHome)
+    ? [
+        {
+          hostPath: hostClaudeHome,
+          sandboxPath: "/home/agent/.claude",
+        },
+      ]
+    : [];
 
 const createWritableGitMounts = async (sandboxBranch: string) => {
   const gitEntryPath = path.resolve(".git");
   const gitEntryStat = await stat(gitEntryPath);
-  const worktreeName = createSandcastleWorktreeName(sandboxBranch);
+  const worktreeName = createReviewWorktreeName(sandboxBranch);
   const sandboxGitFileHostPath = path.join(runDir, "sandbox-git-files", `${worktreeName}.git`);
   const plan = buildWritableGitMountPlan({
     gitEntryPath,
@@ -310,7 +285,7 @@ const createReviewSandbox = async (sandboxBranch: string) => {
   await mkdir(SANDBOX_PNPM_STORE_HOST_PATH, { recursive: true });
   const writableGitMounts = await createWritableGitMounts(sandboxBranch);
 
-  return sandcastle.createSandbox({
+  return runtime.createSandbox({
     branch: sandboxBranch,
     sandbox: docker({
       imageName: reviewConfig.imageName,
@@ -321,6 +296,7 @@ const createReviewSandbox = async (sandboxBranch: string) => {
           hostPath: SANDBOX_PNPM_STORE_HOST_PATH,
           sandboxPath: SANDBOX_PNPM_STORE_PATH,
         },
+        ...claudeCredentialMounts(),
       ],
     }),
   });
@@ -340,7 +316,9 @@ const shellSetupAgent = (command: string): AgentProvider => ({
   },
 });
 
-const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle) => {
+const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle, sandboxBranch: string) => {
+  const setupLogPrefix = createReviewWorktreeName(sandboxBranch);
+
   for (const setup of sandboxSetupCommands) {
     await sandboxHandle.run({
       name: setup.name,
@@ -349,6 +327,7 @@ const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle) => {
       idleTimeoutSeconds: 120,
       agent: shellSetupAgent(setup.command),
       prompt: "",
+      logging: buildRunLogging(`${setupLogPrefix}-${setup.name}`),
     });
   }
 };
@@ -357,7 +336,7 @@ const createReadyReviewSandbox = async (sandboxBranch: string) => {
   const sandboxHandle = await createReviewSandbox(sandboxBranch);
 
   try {
-    await runCheckedSandboxSetup(sandboxHandle);
+    await runCheckedSandboxSetup(sandboxHandle, sandboxBranch);
     return sandboxHandle;
   } catch (error) {
     try {
@@ -412,11 +391,12 @@ const runProfiledFindings = async ({
         completionSignal: "<promise>COMPLETE</promise>",
         agent: makePhaseAgent("review", reviewAgentModel, reviewServiceTier),
         promptFile: buildReviewPromptPath(reviewConfig, "pr-review-findings-prompt.md"),
+        logging: buildRunLogging(`review-${profile}-${cycle}`),
         promptArgs: {
           BASE_REF: baseRef,
           HANDOFF: brief,
           REVIEW_PROFILE: profile,
-          REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+          REVIEW_STANDARDS: reviewStandards,
         },
       }),
   });
@@ -466,6 +446,7 @@ const runProfiledRereview = async ({
         completionSignal: "<promise>COMPLETE</promise>",
         agent: makePhaseAgent("rereview", reviewAgentModel, reviewServiceTier),
         promptFile: buildReviewPromptPath(reviewConfig, "pr-review-rereview-prompt.md"),
+        logging: buildRunLogging(`rereview-${profile}-${cycle}`),
         promptArgs: {
           BASE_REF: baseRef,
           HANDOFF: brief,
@@ -473,7 +454,7 @@ const runProfiledRereview = async ({
           VERDICTS_JSON: stringify(verdicts),
           FIX_SUMMARY_JSON: stringify(fixSummary),
           REREVIEW_PROFILE: profile,
-          REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+          REVIEW_STANDARDS: reviewStandards,
         },
       }),
   });
@@ -490,15 +471,18 @@ const runProfiledRereview = async ({
   };
 };
 
-await mkdir(runDir, { recursive: true });
+await mkdir(path.join(runDir, "logs"), { recursive: true });
 
 const brief = await readFile(path.resolve(briefPath), "utf8");
+const reviewStandards = await readFile(
+  path.resolve(path.join(reviewConfig.promptDir, "REVIEW_STANDARDS.md")),
+  "utf8",
+);
 await writeFile(path.join(runDir, "brief.md"), brief);
 const startingBranch = await execTrimmed("git", ["branch", "--show-current"]);
 const startingSha = await execTrimmed("git", ["rev-parse", "HEAD"]);
-const prBaseBranch = startingBranch || baseRef.replace(/^origin\//, "");
 
-if (startingBranch && isSandcastleReviewBranch(startingBranch) && !allowReviewBranch) {
+if (startingBranch && isReviewBranch(startingBranch) && !allowReviewBranch) {
   console.error(
     `Refusing to start from generated review branch ${startingBranch}. Check out the product branch or pass --allow-review-branch for intentional debugging.`,
   );
@@ -513,14 +497,15 @@ console.log(`Brief: ${briefPath}`);
 console.log(`Config: ${configPath ?? "(defaults)"}`);
 console.log(`Image: ${reviewConfig.imageName}`);
 console.log(
-  `Agent: codex (${reviewAgentModel}${reviewServiceTier ? `, service_tier=${reviewServiceTier}` : ""})`,
+  `Agent: ${selectedRunner} (${reviewAgentModel}${reviewServiceTier ? `, service_tier=${reviewServiceTier}` : ""})`,
 );
 console.log(
-  `Reasoning efforts: review=${PHASE_EFFORTS.review}, verify=${PHASE_EFFORTS.verify}, fix=${PHASE_EFFORTS.fix}, rereview=${PHASE_EFFORTS.rereview}`,
+  selectedRunner === "claude-code"
+    ? `Reasoning efforts: review=${CLAUDE_PHASE_EFFORTS.review}, verify=${CLAUDE_PHASE_EFFORTS.verify}, fix=${CLAUDE_PHASE_EFFORTS.fix}, rereview=${CLAUDE_PHASE_EFFORTS.rereview}`
+    : `Reasoning efforts: review=${PHASE_EFFORTS.review}, verify=${PHASE_EFFORTS.verify}, fix=${PHASE_EFFORTS.fix}, rereview=${PHASE_EFFORTS.rereview}`,
 );
 console.log(`Review profiles: ${reviewConfig.reviewProfiles.join(", ")}`);
 console.log(`Re-review profiles: ${reviewConfig.rereviewProfiles.join(", ")}`);
-console.log(`Create PR: ${shouldCreatePr ? `yes, into ${prBaseBranch}` : "no"}`);
 console.log(`Ledger: ${runDir}`);
 
 const runRecord: Record<string, unknown> = {
@@ -529,16 +514,14 @@ const runRecord: Record<string, unknown> = {
   baseRef,
   startingSha,
   startingBranch,
-  prBaseBranch,
-  createPr: shouldCreatePr,
   configPath,
   imageName: reviewConfig.imageName,
   installCommand: reviewConfig.installCommand,
   promptDir: reviewConfig.promptDir,
-  agent: "codex",
+  agent: selectedRunner,
   model: reviewAgentModel,
   serviceTier: reviewServiceTier,
-  phaseEfforts: PHASE_EFFORTS,
+  phaseEfforts: selectedRunner === "claude-code" ? CLAUDE_PHASE_EFFORTS : PHASE_EFFORTS,
   phaseSandboxModes: PHASE_SANDBOX_MODES,
   reviewProfiles: reviewConfig.reviewProfiles,
   rereviewProfiles: reviewConfig.rereviewProfiles,
@@ -548,13 +531,13 @@ const runRecord: Record<string, unknown> = {
   cycles: [],
 };
 
-let sandbox: Awaited<ReturnType<typeof sandcastle.createSandbox>> | undefined;
+let sandbox: Awaited<ReturnType<typeof runtime.createSandbox>> | undefined;
 let branchCreated = false;
 const fixerCommitShas: string[] = [];
 let finalStopReason: string | undefined;
 
 try {
-  // Sandcastle 0.5.10 falls back to `git worktree add -b` by matching Git's
+  // The runtime dependency falls back to `git worktree add -b` by matching Git's
   // English "invalid reference" stderr. Pre-create the branch so localized Git
   // output (for example Italian) does not break worktree creation.
   await execFile("git", ["branch", branch, "HEAD"]);
@@ -626,11 +609,12 @@ try {
       completionSignal: "<promise>COMPLETE</promise>",
       agent: makePhaseAgent("verify", reviewAgentModel, reviewServiceTier),
       promptFile: buildReviewPromptPath(reviewConfig, "pr-review-verify-prompt.md"),
+      logging: buildRunLogging(`verify-${cycle}`),
       promptArgs: {
         BASE_REF: baseRef,
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
-        REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+        REVIEW_STANDARDS: reviewStandards,
       },
     });
 
@@ -685,19 +669,19 @@ try {
       break;
     }
 
-    const preFixSha = await execTrimmed("git", ["rev-parse", branch]);
     const fixResult = await sandbox.run({
       name: `fix-${cycle}`,
       maxIterations: 10,
       completionSignal: "<promise>COMPLETE</promise>",
       agent: makePhaseAgent("fix", reviewAgentModel, reviewServiceTier),
       promptFile: buildReviewPromptPath(reviewConfig, "pr-review-fix-prompt.md"),
+      logging: buildRunLogging(`fix-${cycle}`),
       promptArgs: {
         BASE_REF: baseRef,
         HANDOFF: brief,
         FINDINGS_JSON: stringify(findings),
         VERDICTS_JSON: stringify(verdicts),
-        REVIEW_STANDARDS_PATH: reviewStandardsPathArg,
+        REVIEW_STANDARDS: reviewStandards,
       },
     });
     fixerCommitShas.push(...fixResult.commits.map((commit) => commit.sha));
@@ -821,8 +805,6 @@ try {
     const finalization = decideReviewFinalization({
       branchCreated,
       fixerCommitCount: fixerCommitShas.length,
-      shouldCreatePr,
-      finalStopReason: runRecord.finalStopReason as string,
       preservedWorktreePath,
     });
 
@@ -835,39 +817,6 @@ try {
     } else if (finalization.preserveBranch) {
       runRecord.preservedBranch = branch;
       runRecord.preservedCommits = fixerCommitShas;
-
-      if (finalization.createPullRequest) {
-        const baseSkipReason = await verifyRemoteBaseContainsSha({
-          branchName: prBaseBranch,
-          requiredSha: startingSha,
-          execFile,
-        });
-
-        if (baseSkipReason) {
-          runRecord.pullRequestSkipped = baseSkipReason;
-        } else {
-          try {
-            const prUrl = await createReviewPullRequest({
-              baseBranch: prBaseBranch,
-              headBranch: branch,
-              deps: {
-                execFile,
-                execTrimmed,
-                preflightGitHubCli,
-                hostGitHubCliEnv,
-                runDir,
-              },
-            });
-            runRecord.pullRequestUrl = prUrl;
-            console.log(`Pull request: ${prUrl}`);
-          } catch (error) {
-            runRecord.pullRequestError = error instanceof Error ? error.message : String(error);
-            console.error(`Pull request creation failed: ${runRecord.pullRequestError}`);
-          }
-        }
-      } else if (finalization.pullRequestSkipped) {
-        runRecord.pullRequestSkipped = finalization.pullRequestSkipped;
-      }
     }
   }
   await writeJson("run.json", runRecord);

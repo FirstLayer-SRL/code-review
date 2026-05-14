@@ -11,7 +11,7 @@ const execFile = promisify(execFileWithCallback);
 
 const usage = [
   "Usage:",
-  "  sandcastle-review doctor [--config sandcastle.config.mjs]",
+  "  review doctor [--config review.config.mjs]",
 ].join("\n");
 
 const args = process.argv.slice(2);
@@ -59,9 +59,9 @@ const docker = await commandSucceeds("docker", ["--version"]);
 const dockerImage = docker
   ? await commandSucceeds("docker", ["image", "inspect", config.imageName])
   : false;
-const gh = config.createPr ? await commandSucceeds("gh", ["auth", "status", "--hostname", "github.com"]) : false;
 const codexHome = process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : path.join(homedir(), ".codex");
 const codexAuth = existsSync(path.join(codexHome, "auth.json"));
+const claudeAuth = existsSync(path.join(homedir(), ".claude"));
 const checks = buildDoctorChecks({
   config,
   existingPaths,
@@ -69,8 +69,8 @@ const checks = buildDoctorChecks({
     git,
     docker,
     dockerImage,
-    gh,
     codexAuth,
+    claudeAuth,
   },
 });
 const labels: Record<DoctorStatus, string> = {

@@ -2,15 +2,15 @@
 
 const usage = [
   "Usage:",
-  "  sandcastle-review init [--force] [--package-manager pnpm|npm|bun] [--base origin/main] [--no-wizard]",
-  "  sandcastle-review run [review options...]",
-  "  sandcastle-review cleanup [cleanup options...]",
-  "  sandcastle-review build-image [build options...]",
-  "  sandcastle-review doctor [--config sandcastle.config.mjs]",
+  "  review init [--force] [--package-manager pnpm|npm|bun] [--runner codex|claude-code] [--base origin/main] [--no-wizard]",
+  "  review run [review options...]",
+  "  review cleanup [cleanup options...]",
+  "  review build-image [build options...]",
+  "  review doctor [--config review.config.mjs]",
   "",
   "Development:",
   "  pnpm dev -- init",
-  "  pnpm dev -- run --base origin/main --no-pr",
+  "  pnpm dev -- run --base origin/main",
 ].join("\n");
 
 const rawArgs = process.argv.slice(2);
@@ -22,7 +22,7 @@ if (!command || command === "--help" || command === "-h") {
   process.exit(0);
 }
 
-process.argv = [process.argv[0] ?? "node", process.argv[1] ?? "sandcastle-review", ...rest];
+process.argv = [process.argv[0] ?? "node", process.argv[1] ?? "review", ...rest];
 
 switch (command) {
   case "init":

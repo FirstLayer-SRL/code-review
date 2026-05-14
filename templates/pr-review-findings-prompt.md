@@ -17,7 +17,7 @@ Stay within your profile, but still report any severe issue you discover.
 
 # Review Standards
 
-!`cat {{REVIEW_STANDARDS_PATH}}`
+{{REVIEW_STANDARDS}}
 
 # Handoff
 

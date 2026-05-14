@@ -1,30 +1,31 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import { fileURLToPath } from "node:url";
 
-import { DEFAULT_REVIEW_CONFIG } from "./config.mjs";
+import { DEFAULT_REVIEW_CONFIG, isReviewRunner, type ReviewRunner } from "./config.mjs";
 import {
   PACKAGE_MANAGERS,
   detectPackageManager,
   getBuildCommand,
+  getGeneratedGitignoreEntries,
   getGeneratedScripts,
   getReviewCommand,
   getSandboxInstallCommand,
   isPackageManager,
+  mergeGitignoreEntries,
   type PackageManager,
 } from "./init-core.mjs";
 
 const usage = [
   "Usage:",
-  "  sandcastle-review init [--force] [--package-manager pnpm|npm|bun] [--base origin/main] [--no-wizard]",
+  "  review init [--force] [--package-manager pnpm|npm|bun] [--runner codex|claude-code] [--base origin/main] [--no-wizard]",
   "",
   "Clean setup:",
-  "  pnpm add -D @ppucc/sandcastle-review",
-  "  pnpm exec sandcastle-review init",
+  "  pnpm add -D @ppucc/review",
+  "  pnpm exec review init",
   "  pnpm review:build",
   "  pnpm review --base origin/main",
 ].join("\n");
@@ -62,10 +63,6 @@ if (flags.has("--help") || flags.has("-h")) {
 
 const force = flags.has("--force");
 const cwd = process.cwd();
-const moduleDir = path.dirname(fileURLToPath(import.meta.url));
-const packageRoot = path.resolve(moduleDir, "..");
-const templatesDir = path.join(packageRoot, "templates");
-const projectSandcastleDir = path.join(cwd, ".sandcastle");
 const defaultBaseRef = flags.get("--base") ?? DEFAULT_REVIEW_CONFIG.baseRef;
 
 const parsePackageManager = (): PackageManager => {
@@ -83,6 +80,21 @@ const parsePackageManager = (): PackageManager => {
   }
 
   return packageManager;
+};
+
+const parseRunner = (): ReviewRunner => {
+  const runner = flags.get("--runner");
+
+  if (runner === undefined) {
+    return DEFAULT_REVIEW_CONFIG.runner;
+  }
+
+  if (!isReviewRunner(runner)) {
+    console.error(`Unsupported runner: ${runner}. Expected one of codex, claude-code.`);
+    process.exit(1);
+  }
+
+  return runner;
 };
 
 const canPrompt = () =>
@@ -139,8 +151,28 @@ const askPackageManager = async (
   return detectedPackageManager;
 };
 
+const askRunner = async (
+  rl: ReturnType<typeof createInterface>,
+  detectedRunner: ReviewRunner,
+) => {
+  const answer = (await rl.question(`Default review runner (codex/claude-code) [${detectedRunner}] `))
+    .trim()
+    .toLowerCase();
+
+  if (!answer) {
+    return detectedRunner;
+  }
+
+  if (isReviewRunner(answer)) {
+    return answer;
+  }
+
+  console.log(`Unsupported runner "${answer}", using ${detectedRunner}.`);
+  return detectedRunner;
+};
+
 const runCliCommand = async (commandArgs: string[]) => {
-  const child = spawn(process.execPath, [process.argv[1] ?? "sandcastle-review", ...commandArgs], {
+  const child = spawn(process.execPath, [process.argv[1] ?? "review", ...commandArgs], {
     stdio: "inherit",
   });
 
@@ -153,6 +185,7 @@ const runCliCommand = async (commandArgs: string[]) => {
 };
 
 let packageManager = parsePackageManager();
+let runner = parseRunner();
 
 if (canPrompt() && !flags.has("--package-manager")) {
   const rl = createInterface({ input, output });
@@ -163,19 +196,14 @@ if (canPrompt() && !flags.has("--package-manager")) {
   }
 }
 
-const ensureCopy = async (templateName: string, targetRelativePath: string) => {
-  const targetPath = path.join(cwd, targetRelativePath);
-  const existed = existsSync(targetPath);
-
-  if (existed && !force) {
-    console.log(`skip ${targetRelativePath} (already exists)`);
-    return;
+if (canPrompt() && !flags.has("--runner")) {
+  const rl = createInterface({ input, output });
+  try {
+    runner = await askRunner(rl, runner);
+  } finally {
+    rl.close();
   }
-
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  await copyFile(path.join(templatesDir, templateName), targetPath);
-  console.log(`${existed ? "write" : "create"} ${targetRelativePath}`);
-};
+}
 
 const updatePackageJson = async () => {
   const packageJsonPath = path.join(cwd, "package.json");
@@ -199,32 +227,34 @@ const updatePackageJson = async () => {
   console.log("update package.json scripts");
 };
 
-await mkdir(projectSandcastleDir, { recursive: true });
-await ensureCopy("Dockerfile", ".sandcastle/Dockerfile");
-await ensureCopy("pr-review-findings-prompt.md", ".sandcastle/pr-review-findings-prompt.md");
-await ensureCopy("pr-review-verify-prompt.md", ".sandcastle/pr-review-verify-prompt.md");
-await ensureCopy("pr-review-fix-prompt.md", ".sandcastle/pr-review-fix-prompt.md");
-await ensureCopy("pr-review-rereview-prompt.md", ".sandcastle/pr-review-rereview-prompt.md");
-await ensureCopy("REVIEW_STANDARDS.md", ".sandcastle/REVIEW_STANDARDS.md");
-await ensureCopy("pr-review-brief.md", ".sandcastle/pr-review-brief.md");
-await ensureCopy("env.example", ".sandcastle/.env.example");
-await ensureCopy("gitignore", ".sandcastle/.gitignore");
+const updateGitignore = async () => {
+  const gitignorePath = path.join(cwd, ".gitignore");
+  const existing = existsSync(gitignorePath) ? await readFile(gitignorePath, "utf8") : "";
+  const next = mergeGitignoreEntries(existing, getGeneratedGitignoreEntries());
 
-const configPath = path.join(cwd, "sandcastle.config.mjs");
+  if (next === existing) {
+    console.log("skip .gitignore (already ignores local review artifacts)");
+    return;
+  }
+
+  await writeFile(gitignorePath, next);
+  console.log("update .gitignore");
+};
+
+const configPath = path.join(cwd, "review.config.mjs");
 if (!existsSync(configPath) || force) {
   const config = {
     baseRef: defaultBaseRef,
-    imageName: "sandcastle:review",
+    runner,
+    imageName: "review:runner",
     packageManager,
     installCommand: getSandboxInstallCommand(packageManager),
-    createPr: true,
     model: DEFAULT_REVIEW_CONFIG.model,
     fastModel: DEFAULT_REVIEW_CONFIG.fastModel,
+    claudeModel: DEFAULT_REVIEW_CONFIG.claudeModel,
     fastServiceTier: DEFAULT_REVIEW_CONFIG.fastServiceTier,
-    promptDir: DEFAULT_REVIEW_CONFIG.promptDir,
-    dockerfilePath: DEFAULT_REVIEW_CONFIG.dockerfilePath,
-    dockerBuildContext: DEFAULT_REVIEW_CONFIG.dockerBuildContext,
     codexCliVersion: DEFAULT_REVIEW_CONFIG.codexCliVersion,
+    claudeCodeVersion: DEFAULT_REVIEW_CONFIG.claudeCodeVersion,
   };
 
   await writeFile(
@@ -234,12 +264,13 @@ if (!existsSync(configPath) || force) {
       "",
     ].join("\n"),
   );
-  console.log("write sandcastle.config.mjs");
+  console.log("write review.config.mjs");
 } else {
-  console.log("skip sandcastle.config.mjs (already exists)");
+  console.log("skip review.config.mjs (already exists)");
 }
 
 await updatePackageJson();
+await updateGitignore();
 
 console.log("");
 console.log("Next steps:");
@@ -249,7 +280,7 @@ console.log(`  ${getReviewCommand(packageManager, defaultBaseRef)}`);
 if (canPrompt()) {
   const rl = createInterface({ input, output });
   try {
-    const buildNow = await askYesNo(rl, "Build the Sandcastle Docker image now?", false);
+    const buildNow = await askYesNo(rl, "Build the review Docker image now?", false);
 
     if (!buildNow) {
       process.exit(0);
@@ -270,8 +301,7 @@ if (canPrompt()) {
     }
 
     const baseRef = await askText(rl, "Base branch/ref for review", defaultBaseRef);
-    const createPr = await askYesNo(rl, "Create a PR if the review finishes cleanly?", false);
-    const reviewArgs = ["run", "--base", baseRef, ...(createPr ? [] : ["--no-pr"])];
+    const reviewArgs = ["run", "--base", baseRef];
 
     rl.pause();
     const reviewExitCode = await runCliCommand(reviewArgs);

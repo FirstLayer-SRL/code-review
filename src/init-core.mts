@@ -41,30 +41,59 @@ export const getSandboxInstallCommand = (packageManager: PackageManager) => {
 };
 
 export const getGeneratedScripts = () => ({
-  "review": "sandcastle-review run",
-  "review:build": "sandcastle-review build-image",
-  "review:clean": "sandcastle-review cleanup",
+  "review": "review run",
+  "review:build": "review build-image",
+  "review:clean": "review cleanup",
 });
+
+export const getGeneratedGitignoreEntries = () => [
+  ".context/",
+  ".sandcastle/.env",
+  ".sandcastle/logs/",
+  ".sandcastle/patches/",
+  ".sandcastle/worktrees/",
+];
+
+const normalizesGitignoreEntry = (line: string, entry: string) => {
+  const normalizedLine = line.trim().replace(/^\//, "");
+  const normalizedEntry = entry.replace(/\/$/, "");
+
+  return (
+    normalizedLine === normalizedEntry ||
+    normalizedLine === `${normalizedEntry}/` ||
+    normalizedLine === `${normalizedEntry}/*`
+  );
+};
+
+export const mergeGitignoreEntries = (existing: string, entries: readonly string[]) => {
+  const lines = existing.split(/\r?\n/);
+  const merged = existing.endsWith("\n") || existing.length === 0 ? existing : `${existing}\n`;
+  const missing = entries.filter(
+    (entry) => !lines.some((line) => normalizesGitignoreEntry(line, entry)),
+  );
+
+  return missing.length === 0 ? existing : `${merged}${missing.join("\n")}\n`;
+};
 
 export const getInstallCommand = (packageManager: PackageManager) => {
   switch (packageManager) {
     case "npm":
-      return "npm install -D @ppucc/sandcastle-review";
+      return "npm install -D @ppucc/review";
     case "bun":
-      return "bun add -d @ppucc/sandcastle-review";
+      return "bun add -d @ppucc/review";
     case "pnpm":
-      return "pnpm add -D @ppucc/sandcastle-review";
+      return "pnpm add -D @ppucc/review";
   }
 };
 
 export const getInitCommand = (packageManager: PackageManager) => {
   switch (packageManager) {
     case "npm":
-      return "npm exec -- sandcastle-review init";
+      return "npm exec -- review init";
     case "bun":
-      return "bunx sandcastle-review init";
+      return "bunx review init";
     case "pnpm":
-      return "pnpm exec sandcastle-review init";
+      return "pnpm exec review init";
   }
 };
 

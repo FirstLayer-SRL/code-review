@@ -1,22 +1,23 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export type ReviewConfig = {
   baseRef: string;
+  runner: ReviewRunner;
   imageName: string;
   packageManager: string;
   installCommand: string;
-  createPr: boolean;
   model: string;
   fastModel: string;
+  claudeModel: string;
   fastServiceTier: string;
   promptDir: string;
   dockerfilePath: string;
   dockerBuildContext: string;
   codexCliVersion: string;
-  envPath: string;
+  claudeCodeVersion: string;
   pnpmStoreHostPath: string;
   pnpmStorePath: string;
   maxCycles: number;
@@ -25,23 +26,29 @@ export type ReviewConfig = {
 };
 
 export type RawReviewConfig = Partial<ReviewConfig>;
+export type ReviewRunner = "codex" | "claude-code";
+
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const packageRoot = path.resolve(moduleDir, "..");
+export const PACKAGE_TEMPLATES_DIR = path.join(packageRoot, "templates");
 
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   baseRef: "origin/main",
-  imageName: "sandcastle:kathmandu",
+  runner: "codex",
+  imageName: "review:runner",
   packageManager: "pnpm",
   installCommand:
     "pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --store-dir /.pnpm-store",
-  createPr: true,
   model: "gpt-5.5",
   fastModel: "gpt-5.5",
+  claudeModel: "claude-opus-4-6",
   fastServiceTier: "fast",
-  promptDir: ".sandcastle",
-  dockerfilePath: ".sandcastle/Dockerfile",
-  dockerBuildContext: ".sandcastle",
+  promptDir: PACKAGE_TEMPLATES_DIR,
+  dockerfilePath: path.join(PACKAGE_TEMPLATES_DIR, "Dockerfile"),
+  dockerBuildContext: PACKAGE_TEMPLATES_DIR,
   codexCliVersion: "0.130.0",
-  envPath: ".sandcastle/.env",
-  pnpmStoreHostPath: ".sandcastle/pnpm-store-linux",
+  claudeCodeVersion: "latest",
+  pnpmStoreHostPath: ".context/review/pnpm-store-linux",
   pnpmStorePath: "/.pnpm-store",
   maxCycles: 12,
   reviewProfiles: ["security", "correctness", "tests", "architecture"],
@@ -49,11 +56,11 @@ export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
 };
 
 const CONFIG_FILE_NAMES = [
-  "sandcastle.config.mjs",
-  "sandcastle.config.js",
-  "sandcastle.config.cjs",
-  "sandcastle.config.json",
-  "sandcastle.config.ts",
+  "review.config.mjs",
+  "review.config.js",
+  "review.config.cjs",
+  "review.config.json",
+  "review.config.ts",
 ] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -71,25 +78,7 @@ const requireString = (
   }
 
   if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`sandcastle config ${key} must be a non-empty string.`);
-  }
-
-  return value;
-};
-
-const requireBoolean = (
-  config: Record<string, unknown>,
-  key: keyof ReviewConfig,
-  defaults: ReviewConfig,
-) => {
-  const value = config[key];
-
-  if (value === undefined) {
-    return defaults[key] as boolean;
-  }
-
-  if (typeof value !== "boolean") {
-    throw new Error(`sandcastle config ${key} must be a boolean.`);
+    throw new Error(`review config ${key} must be a non-empty string.`);
   }
 
   return value;
@@ -107,7 +96,7 @@ const requirePositiveInteger = (
   }
 
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-    throw new Error(`sandcastle config ${key} must be a positive integer.`);
+    throw new Error(`review config ${key} must be a positive integer.`);
   }
 
   return value;
@@ -129,31 +118,53 @@ const requireStringArray = (
     value.length === 0 ||
     !value.every((entry) => typeof entry === "string" && entry.length > 0)
   ) {
-    throw new Error(`sandcastle config ${key} must be a non-empty string array.`);
+    throw new Error(`review config ${key} must be a non-empty string array.`);
   }
 
   return [...value];
 };
 
+export const isReviewRunner = (value: string): value is ReviewRunner =>
+  value === "codex" || value === "claude-code";
+
+const requireReviewRunner = (
+  config: Record<string, unknown>,
+  key: keyof ReviewConfig,
+  defaults: ReviewConfig,
+) => {
+  const value = config[key];
+
+  if (value === undefined) {
+    return defaults[key] as ReviewRunner;
+  }
+
+  if (typeof value !== "string" || !isReviewRunner(value)) {
+    throw new Error(`review config ${key} must be one of codex, claude-code.`);
+  }
+
+  return value;
+};
+
 export const resolveReviewConfig = (rawConfig: unknown = {}): ReviewConfig => {
   if (!isRecord(rawConfig)) {
-    throw new Error("sandcastle config must export an object.");
+    throw new Error("review config must export an object.");
   }
 
   return {
     baseRef: requireString(rawConfig, "baseRef", DEFAULT_REVIEW_CONFIG),
+    runner: requireReviewRunner(rawConfig, "runner", DEFAULT_REVIEW_CONFIG),
     imageName: requireString(rawConfig, "imageName", DEFAULT_REVIEW_CONFIG),
     packageManager: requireString(rawConfig, "packageManager", DEFAULT_REVIEW_CONFIG),
     installCommand: requireString(rawConfig, "installCommand", DEFAULT_REVIEW_CONFIG),
-    createPr: requireBoolean(rawConfig, "createPr", DEFAULT_REVIEW_CONFIG),
     model: requireString(rawConfig, "model", DEFAULT_REVIEW_CONFIG),
     fastModel: requireString(rawConfig, "fastModel", DEFAULT_REVIEW_CONFIG),
+    claudeModel: requireString(rawConfig, "claudeModel", DEFAULT_REVIEW_CONFIG),
     fastServiceTier: requireString(rawConfig, "fastServiceTier", DEFAULT_REVIEW_CONFIG),
     promptDir: requireString(rawConfig, "promptDir", DEFAULT_REVIEW_CONFIG),
     dockerfilePath: requireString(rawConfig, "dockerfilePath", DEFAULT_REVIEW_CONFIG),
     dockerBuildContext: requireString(rawConfig, "dockerBuildContext", DEFAULT_REVIEW_CONFIG),
     codexCliVersion: requireString(rawConfig, "codexCliVersion", DEFAULT_REVIEW_CONFIG),
-    envPath: requireString(rawConfig, "envPath", DEFAULT_REVIEW_CONFIG),
+    claudeCodeVersion: requireString(rawConfig, "claudeCodeVersion", DEFAULT_REVIEW_CONFIG),
     pnpmStoreHostPath: requireString(rawConfig, "pnpmStoreHostPath", DEFAULT_REVIEW_CONFIG),
     pnpmStorePath: requireString(rawConfig, "pnpmStorePath", DEFAULT_REVIEW_CONFIG),
     maxCycles: requirePositiveInteger(rawConfig, "maxCycles", DEFAULT_REVIEW_CONFIG),
@@ -166,7 +177,7 @@ const resolveConfigPath = (cwd: string, explicitConfigPath?: string) => {
   if (explicitConfigPath) {
     const configPath = path.resolve(cwd, explicitConfigPath);
     if (!existsSync(configPath)) {
-      throw new Error(`sandcastle config file not found: ${explicitConfigPath}`);
+      throw new Error(`review config file not found: ${explicitConfigPath}`);
     }
 
     return configPath;
@@ -213,12 +224,15 @@ export const loadReviewConfig = async ({
 export const buildReviewPromptPath = (
   config: Pick<ReviewConfig, "promptDir">,
   promptName: string,
-) => `./${path.join(config.promptDir, promptName)}`;
+) => {
+  const promptPath = path.join(config.promptDir, promptName);
+  return path.isAbsolute(promptPath) ? promptPath : `./${promptPath}`;
+};
 
 export const buildDockerBuildArgs = (
   config: Pick<
     ReviewConfig,
-    "imageName" | "dockerfilePath" | "dockerBuildContext" | "codexCliVersion"
+    "imageName" | "dockerfilePath" | "dockerBuildContext" | "codexCliVersion" | "claudeCodeVersion"
   >,
   identity: { uid?: number; gid?: number } = {
     uid: process.getuid?.(),
@@ -236,6 +250,7 @@ export const buildDockerBuildArgs = (
   }
 
   args.push("--build-arg", `CODEX_CLI_VERSION=${config.codexCliVersion}`);
+  args.push("--build-arg", `CLAUDE_CODE_VERSION=${config.claudeCodeVersion}`);
   args.push("-f", config.dockerfilePath, config.dockerBuildContext);
 
   return args;

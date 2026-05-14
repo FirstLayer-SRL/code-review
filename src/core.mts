@@ -69,17 +69,12 @@ export type ProfiledOutput<T> = {
 export type FinalizationInput = {
   branchCreated: boolean;
   fixerCommitCount: number;
-  shouldCreatePr: boolean;
-  finalStopReason: string;
   preservedWorktreePath?: string;
-  publishableStopReasons?: ReadonlySet<string>;
 };
 
 export type FinalizationDecision = {
   deleteBranch: boolean;
   preserveBranch: boolean;
-  createPullRequest: boolean;
-  pullRequestSkipped?: string;
 };
 
 export type CodexEffort = "low" | "medium" | "high" | "xhigh";
@@ -122,20 +117,6 @@ export type ExecFileLike = (
   options?: { env?: NodeJS.ProcessEnv },
 ) => Promise<unknown>;
 
-export type ExecTrimmedLike = (
-  command: string,
-  args: string[],
-  options?: { env?: NodeJS.ProcessEnv },
-) => Promise<string>;
-
-export type RemotePublishDeps = {
-  execFile: ExecFileLike;
-  execTrimmed: ExecTrimmedLike;
-  preflightGitHubCli: () => Promise<void>;
-  hostGitHubCliEnv: NodeJS.ProcessEnv;
-  runDir: string;
-};
-
 export type SidecarSandboxHandle = {
   close(): Promise<unknown>;
 };
@@ -158,9 +139,8 @@ const ALLOWED_REREVIEW_STOP_REASONS = new Set([
   "verification_blocked",
 ]);
 const ALLOWED_FIX_VERIFICATION_RESULTS = new Set(["passed", "failed", "not_run"]);
-const DEFAULT_PUBLISHABLE_STOP_REASONS = new Set(["clean", "no_findings", "no_valid_findings"]);
 export const SANDBOX_REPO_DIR = "/home/agent/workspace";
-export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.sandcastle/sandbox-git`;
+export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.context/review/sandbox-git`;
 export const DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES = [
   "*KEY*",
   "*SECRET*",
@@ -182,7 +162,7 @@ const getSeverityRank = (severity: string | undefined) =>
 
 export const shellEscape = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
 
-export const createSandcastleWorktreeName = (branchName: string) =>
+export const createReviewWorktreeName = (branchName: string) =>
   branchName.replace(/\//g, "-");
 
 export const resolveParentGitDir = ({
@@ -271,8 +251,8 @@ export const buildCodexPrintCommand = ({
     configFlags.trimStart();
   const setupAndRun = [
     "IFS= read -r codex_auth_b64",
-    "if [ -z \"$codex_auth_b64\" ]; then echo 'Missing host Codex auth; run codex login on the host before Sandcastle review.' >&2; exit 1; fi",
-    "codex_home=$(mktemp -d /tmp/sandcastle-codex-home.XXXXXX)",
+    "if [ -z \"$codex_auth_b64\" ]; then echo 'Missing host Codex auth; run codex login on the host before review.' >&2; exit 1; fi",
+    "codex_home=$(mktemp -d /tmp/review-codex-home.XXXXXX)",
     "cleanup() { rm -rf \"$codex_home\"; }",
     "trap cleanup EXIT HUP INT TERM",
     "printf %s \"$codex_auth_b64\" | base64 -d > \"$codex_home/auth.json\"",
@@ -332,7 +312,7 @@ export const isPathInsideDirectory = (candidatePath: string, parentPath: string)
   );
 };
 
-export const isSandcastleWorktreePathForWorkspace = (
+export const isReviewRuntimeWorktreePathForWorkspace = (
   candidatePath: string,
   workspaceRoot: string,
 ) =>
@@ -349,9 +329,9 @@ export const isBranchCheckedOutInWorktrees = (
 export const findWorktreePathForBranch = (porcelain: string, branchName: string) =>
   parseGitWorktrees(porcelain).find((worktree) => worktree.branch === branchName)?.path;
 
-export const isSandcastleReviewBranch = (branchName: string) =>
-  branchName.startsWith("sandcastle/pr-review/") ||
-  branchName.startsWith("sandcastle/pr-review-sidecar/");
+export const isReviewBranch = (branchName: string) =>
+  branchName.startsWith("review/run/") ||
+  branchName.startsWith("review/sidecar/");
 
 const preferFinding = (current: Finding, next: Finding) => {
   const currentRank = getSeverityRank(current.severity);
@@ -930,7 +910,7 @@ export const createSidecarBranchName = ({
   cycle: number;
   phase: "review" | "rereview";
   profile: string;
-}) => `sandcastle/pr-review-sidecar/${runId}/${phase}-${cycle}-${profile}`;
+}) => `review/sidecar/${runId}/${phase}-${cycle}-${profile}`;
 
 export const withSidecarSandbox = async <TResult, TSandbox extends SidecarSandboxHandle>({
   sourceRef,
@@ -987,129 +967,15 @@ export const withSidecarSandbox = async <TResult, TSandbox extends SidecarSandbo
   }
 };
 
-export const remoteBranchExists = async ({
-  branchName,
-  execFile,
-}: {
-  branchName: string;
-  execFile: ExecFileLike;
-}) => {
-  try {
-    await execFile("git", ["ls-remote", "--exit-code", "--heads", "origin", branchName]);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-export const verifyRemoteBaseContainsSha = async ({
-  branchName,
-  requiredSha,
-  execFile,
-}: {
-  branchName: string;
-  requiredSha: string;
-  execFile: ExecFileLike;
-}) => {
-  if (!(await remoteBranchExists({ branchName, execFile }))) {
-    return `Remote base origin/${branchName} does not exist; refusing to publish the local base branch automatically.`;
-  }
-
-  await execFile("git", ["fetch", "origin", `${branchName}:refs/remotes/origin/${branchName}`]);
-
-  try {
-    await execFile("git", ["merge-base", "--is-ancestor", requiredSha, `origin/${branchName}`]);
-    return undefined;
-  } catch {
-    return `Remote base origin/${branchName} does not contain starting commit ${requiredSha}; refusing to open a stale-base review PR.`;
-  }
-};
-
-export const createReviewPullRequest = async ({
-  baseBranch,
-  headBranch,
-  deps,
-}: {
-  baseBranch: string;
-  headBranch: string;
-  deps: RemotePublishDeps;
-}) => {
-  await deps.preflightGitHubCli();
-  await deps.execFile("gh", ["auth", "setup-git", "--hostname", "github.com"], {
-    env: deps.hostGitHubCliEnv,
-  });
-  await deps.execFile("git", ["push", "-u", "origin", `${headBranch}:${headBranch}`], {
-    env: deps.hostGitHubCliEnv,
-  });
-
-  try {
-    return await deps.execTrimmed(
-      "gh",
-      [
-        "pr",
-        "create",
-        "--base",
-        baseBranch,
-        "--head",
-        headBranch,
-        "--title",
-        `Sandcastle review fixes for ${baseBranch}`,
-        "--body",
-        [
-          "Automated Sandcastle PR review fixes.",
-          "",
-          `Run ledger: ${deps.runDir}`,
-          `Base branch: ${baseBranch}`,
-          `Review branch: ${headBranch}`,
-        ].join("\n"),
-      ],
-      { env: deps.hostGitHubCliEnv },
-    );
-  } catch (error) {
-    const stderr =
-      typeof error === "object" &&
-      error !== null &&
-      "stderr" in error &&
-      typeof error.stderr === "string"
-        ? error.stderr
-        : "";
-
-    if (!stderr.includes("already exists")) {
-      throw error;
-    }
-
-    return deps.execTrimmed(
-      "gh",
-      [
-        "pr",
-        "list",
-        "--head",
-        headBranch,
-        "--base",
-        baseBranch,
-        "--json",
-        "url",
-        "--jq",
-        ".[0].url",
-      ],
-      { env: deps.hostGitHubCliEnv },
-    );
-  }
-};
-
 export const decideReviewFinalization = ({
   branchCreated,
   fixerCommitCount,
-  shouldCreatePr,
-  finalStopReason,
   preservedWorktreePath,
-  publishableStopReasons = DEFAULT_PUBLISHABLE_STOP_REASONS,
 }: FinalizationInput): FinalizationDecision => {
   if (!branchCreated) {
     return {
       deleteBranch: false,
       preserveBranch: false,
-      createPullRequest: false,
     };
   }
 
@@ -1117,8 +983,6 @@ export const decideReviewFinalization = ({
     return {
       deleteBranch: false,
       preserveBranch: true,
-      createPullRequest: false,
-      pullRequestSkipped: `Not publishing review branch because the sandbox preserved a dirty worktree at ${preservedWorktreePath}`,
     };
   }
 
@@ -1126,30 +990,11 @@ export const decideReviewFinalization = ({
     return {
       deleteBranch: true,
       preserveBranch: false,
-      createPullRequest: false,
-    };
-  }
-
-  if (!shouldCreatePr) {
-    return {
-      deleteBranch: false,
-      preserveBranch: true,
-      createPullRequest: false,
-    };
-  }
-
-  if (!publishableStopReasons.has(finalStopReason)) {
-    return {
-      deleteBranch: false,
-      preserveBranch: true,
-      createPullRequest: false,
-      pullRequestSkipped: `Not publishing unresolved review branch with stop reason ${finalStopReason}`,
     };
   }
 
   return {
     deleteBranch: false,
     preserveBranch: true,
-    createPullRequest: true,
   };
 };
