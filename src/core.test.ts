@@ -26,6 +26,7 @@ import {
   isReviewRuntimeWorktreePathForWorkspace,
   parseGitWorktrees,
   resolveParentGitDir,
+  validateFixerCommitContract,
   withSidecarSandbox,
   validateVerifierVerdicts,
 } from "./core.mjs";
@@ -507,6 +508,41 @@ describe("assertValidFixSummaryOutput", () => {
         validFingerprints,
       ),
     ).toThrow("Fix summary omitted valid fingerprint: src/beta.ts:20:second");
+  });
+});
+
+describe("validateFixerCommitContract", () => {
+  test("rejects fixed findings when the fixer produced no commits", () => {
+    expect(
+      validateFixerCommitContract(
+        {
+          summary: "Fixed one finding.",
+          fixedFingerprints: ["src/alpha.ts:10:first"],
+          skippedFingerprints: [],
+          verification: [],
+        },
+        [],
+      ),
+    ).toEqual(["Fixer marked 1 finding(s) fixed but produced no commits."]);
+  });
+
+  test("accepts skipped-only summaries without commits", () => {
+    expect(
+      validateFixerCommitContract(
+        {
+          summary: "Skipped the valid finding.",
+          fixedFingerprints: [],
+          skippedFingerprints: [
+            {
+              fingerprint: "src/alpha.ts:10:first",
+              reason: "Could not reproduce.",
+            },
+          ],
+          verification: [],
+        },
+        [],
+      ),
+    ).toEqual([]);
   });
 });
 

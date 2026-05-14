@@ -60,6 +60,10 @@ export type FixSummary = {
   }[];
 };
 
+export type FixerCommit = {
+  sha: string;
+};
+
 export type ProfiledOutput<T> = {
   profile: string;
   branch?: string;
@@ -702,6 +706,20 @@ export const assertValidFixSummaryOutput = (
   }
 
   return output as FixSummary;
+};
+
+export const validateFixerCommitContract = (
+  fixSummary: FixSummary,
+  commits: readonly FixerCommit[],
+  label = "Fixer",
+) => {
+  if (fixSummary.fixedFingerprints.length > 0 && commits.length === 0) {
+    return [
+      `${label} marked ${fixSummary.fixedFingerprints.length} finding(s) fixed but produced no commits.`,
+    ];
+  }
+
+  return [];
 };
 
 export const validateRereviewOutput = (output: unknown, label = "Re-review output") => {

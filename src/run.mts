@@ -33,6 +33,7 @@ import {
   type ProfiledOutput,
   type RereviewOutput,
   validateVerifierVerdicts,
+  validateFixerCommitContract,
   type VerdictsOutput,
 } from "./core.mjs";
 import {
@@ -205,6 +206,11 @@ const sandboxSetupCommands = [
   {
     name: "sandbox-setup-safe-directory",
     command: "git config --global --add safe.directory /home/agent/workspace",
+  },
+  {
+    name: "sandbox-setup-git-writable",
+    command:
+      'probe_ref="refs/review-sandbox-write-probe/{{SANDBOX_BRANCH_SLUG}}"; git update-ref "$probe_ref" HEAD; git update-ref -d "$probe_ref"',
   },
   {
     name: "sandbox-setup-install",
@@ -398,12 +404,14 @@ const runCheckedSandboxSetup = async (sandboxHandle: SandboxHandle, sandboxBranc
   const setupLogPrefix = createReviewWorktreeName(sandboxBranch);
 
   for (const setup of sandboxSetupCommands) {
+    const command = setup.command.replaceAll("{{SANDBOX_BRANCH_SLUG}}", setupLogPrefix);
+
     await sandboxHandle.run({
       name: setup.name,
       maxIterations: 1,
       completionSignal: "<promise>COMPLETE</promise>",
       idleTimeoutSeconds: 120,
-      agent: shellSetupAgent(setup.command),
+      agent: shellSetupAgent(command),
       prompt: "",
       logging: buildRunLogging(`${setupLogPrefix}-${setup.name}`),
     });
@@ -771,10 +779,16 @@ try {
         extractTaggedJson<unknown>(fixResult.stdout, "fix_summary"),
         validFingerprints,
       );
+      const commitContractErrors = validateFixerCommitContract(fixSummary, fixResult.commits);
+
+      if (commitContractErrors.length > 0) {
+        throw new Error(commitContractErrors.join(" "));
+      }
+
       await writeJson(`cycle-${cycle}-fix-summary.json`, fixSummary);
     } catch (error) {
       const fixSummaryErrors = [getExecErrorMessage(error)];
-      console.log("Fixer output was not machine-readable. Stopping.");
+      console.log("Fixer output or commit contract failed. Stopping.");
       await writeJson(`cycle-${cycle}-fix-summary-errors.json`, fixSummaryErrors);
       (runRecord.cycles as unknown[]).push({
         cycle,
