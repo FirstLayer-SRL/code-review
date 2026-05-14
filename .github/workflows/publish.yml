@@ -9,6 +9,10 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -37,6 +41,44 @@ jobs:
 
       - name: Typecheck
         run: pnpm run typecheck
+
+      - name: Set next npm version
+        run: |
+          PACKAGE_NAME="$(node -p "require('./package.json').name")"
+          CURRENT_VERSION="$(node -p "require('./package.json').version")"
+          PUBLISHED_VERSION="$(npm view "$PACKAGE_NAME" version 2>/dev/null || true)"
+          export CURRENT_VERSION PUBLISHED_VERSION
+
+          NEXT_VERSION="$(node -e "
+          const current = process.env.CURRENT_VERSION;
+          const published = process.env.PUBLISHED_VERSION;
+          const parse = (version) => {
+            const match = /^(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(version || '');
+            if (!match) throw new Error(\`Unsupported semver version: \${version}\`);
+            return match.slice(1).map(Number);
+          };
+          const compare = (a, b) => {
+            for (let i = 0; i < 3; i += 1) {
+              if (a[i] !== b[i]) return a[i] - b[i];
+            }
+            return 0;
+          };
+          if (!published) {
+            console.log(current);
+          } else {
+            const currentParts = parse(current);
+            const publishedParts = parse(published);
+            if (compare(currentParts, publishedParts) > 0) {
+              console.log(current);
+            } else {
+              publishedParts[2] += 1;
+              console.log(publishedParts.join('.'));
+            }
+          }
+          ")"
+
+          npm pkg set version="$NEXT_VERSION"
+          echo "Publishing $PACKAGE_NAME@$NEXT_VERSION"
 
       - name: Build
         run: pnpm run build
