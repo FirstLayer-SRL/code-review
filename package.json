@@ -3,6 +3,7 @@
   "version": "0.1.3",
   "type": "module",
   "description": "Reusable Codex/Claude Code review workflow CLI.",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/FirstLayer-SRL/code-review.git"
@@ -13,7 +14,8 @@
   "files": [
     "dist",
     "templates",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"
