@@ -1023,14 +1023,35 @@ describe("buildGitWritableProbeCommand", () => {
     });
   });
 
-  test("fails before the completion signal when the git index cannot be locked", async () => {
-    const repo = await createProbeTestRepo();
-    await execFile("mkdir", [path.join(repo, ".git", "index.lock")]);
+  test("fails before the completion signal when git add cannot write the index", async () => {
+    const tempRoot = await mkdtemp(path.join(tmpdir(), "review-git-probe-fail-"));
+    const binDir = path.join(tempRoot, "bin");
+    await execFile("mkdir", ["-p", binDir]);
+    await writeFile(
+      path.join(binDir, "git"),
+      [
+        "#!/bin/sh",
+        "if [ \"$1\" = \"add\" ]; then",
+        "  printf 'fatal: Unable to create index.lock\\n' >&2",
+        "  exit 128",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+    );
+    await chmod(path.join(binDir, "git"), 0o755);
 
     await expect(
-      execFile("sh", ["-lc", buildCheckedSetupScript(buildGitWritableProbeCommand({ branchSlug: "locked-index" }))], {
-        cwd: repo,
-      }),
+      execFile(
+        "sh",
+        ["-lc", buildCheckedSetupScript(buildGitWritableProbeCommand({ branchSlug: "locked-index" }))],
+        {
+          cwd: tempRoot,
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH ?? ""}`,
+          },
+        },
+      ),
     ).rejects.toMatchObject({
       stdout: "",
     });
