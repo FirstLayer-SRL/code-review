@@ -25,7 +25,7 @@ describe("buildDoctorChecks", () => {
       name: "review files",
       status: "fail",
       message:
-        "Missing review/prompts/pr-review-findings-prompt.md, review/prompts/pr-review-verify-prompt.md, review/prompts/pr-review-fix-prompt.md, review/prompts/pr-review-rereview-prompt.md, review/prompts/REVIEW_STANDARDS.md, review/prompts/pr-review-brief.md",
+        "Missing review/prompts/pr-review-findings-prompt.md, review/prompts/pr-review-verify-prompt.md, review/prompts/pr-review-fix-prompt.md, review/prompts/pr-review-rereview-prompt.md, review/prompts/pr-review-pr-description-prompt.md, review/prompts/REVIEW_STANDARDS.md, review/prompts/pr-review-brief.md",
     });
   });
 

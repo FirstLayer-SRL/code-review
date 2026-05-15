@@ -23,6 +23,7 @@ const REQUIRED_PROMPT_FILES = [
   "pr-review-verify-prompt.md",
   "pr-review-fix-prompt.md",
   "pr-review-rereview-prompt.md",
+  "pr-review-pr-description-prompt.md",
 ] as const;
 
 const stripLeadingDotSlash = (value: string) => value.replace(/^\.\//, "");

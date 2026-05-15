@@ -3,7 +3,7 @@ import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { execFile as execFileWithCallback } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
@@ -13,15 +13,18 @@ import {
   aggregateRereviews,
   assertValidFixSummaryOutput,
   assertValidFindingsOutput,
+  assertValidPullRequestDescriptionOutput,
   assertValidRereviewOutput,
   buildCachedPnpmInstallCommand,
   buildCheckedSetupScript,
   buildCyclePromptContext,
   buildCodexPrintCommand,
   buildGitWritableProbeCommand,
+  buildPullRequestBaseBranch,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
   createSidecarBranchName,
+  decidePullRequestPublication,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
   extractTaggedJson,
@@ -35,6 +38,7 @@ import {
   type FindingsOutput,
   type FixSummary,
   type ProfiledOutput,
+  type PullRequestDescriptionOutput,
   type RereviewOutput,
   validateVerifierVerdicts,
   validateFixerCommitContract,
@@ -57,25 +61,28 @@ process.setMaxListeners(Math.max(process.getMaxListeners(), MAX_SANDBOX_SIGNAL_L
 
 type AgentProvider = ReturnType<typeof runtime.codex>;
 type SandboxHandle = Awaited<ReturnType<typeof runtime.createSandbox>>;
-type ReviewPhase = "review" | "verify" | "fix" | "rereview";
+type ReviewPhase = "review" | "verify" | "fix" | "rereview" | "pr-description";
 
 const PHASE_EFFORTS = {
   review: "xhigh",
   verify: "high",
   fix: "high",
   rereview: "xhigh",
+  "pr-description": "high",
 } as const satisfies Record<ReviewPhase, CodexEffort>;
 const CLAUDE_PHASE_EFFORTS = {
   review: "max",
   verify: "high",
   fix: "high",
   rereview: "max",
+  "pr-description": "high",
 } as const;
 const PHASE_SANDBOX_MODES = {
   review: "read-only",
   verify: "read-only",
   fix: "workspace-write",
   rereview: "read-only",
+  "pr-description": "read-only",
 } as const satisfies Record<ReviewPhase, CodexSandboxMode>;
 
 let codexAuthPayload = "";
@@ -255,6 +262,14 @@ const execTrimmed = async (command: string, args: string[], options?: { env?: No
   const { stdout } = await execFile(command, args, options);
 
   return String(stdout).trim();
+};
+
+const execOptionalTrimmed = async (command: string, args: string[]) => {
+  try {
+    return await execTrimmed(command, args);
+  } catch {
+    return "";
+  }
 };
 
 const commandSucceeds = async (command: string, args: string[]) => {
@@ -573,6 +588,117 @@ const runProfiledRereview = async ({
       extractTaggedJson<unknown>(result.stdout, "rereview"),
       `${profile} re-review output`,
     ),
+  };
+};
+
+const syncRunLedgerToSandboxWorktree = async (sandbox: SandboxHandle) => {
+  const sandboxRunDir = path.join(sandbox.worktreePath, runDir);
+
+  await rm(sandboxRunDir, { recursive: true, force: true });
+  await mkdir(path.dirname(sandboxRunDir), { recursive: true });
+  await cp(runDir, sandboxRunDir, { recursive: true, force: true });
+
+  return sandboxRunDir;
+};
+
+const generatePullRequestDescription = async ({
+  sandbox,
+  finalStopReason,
+}: {
+  sandbox: SandboxHandle;
+  finalStopReason: string;
+}): Promise<PullRequestDescriptionOutput> => {
+  const sandboxRunDir = await syncRunLedgerToSandboxWorktree(sandbox);
+  let result: Awaited<ReturnType<SandboxHandle["run"]>>;
+
+  try {
+    result = await sandbox.run({
+      name: "pull-request-description",
+      maxIterations: 1,
+      completionSignal: "<promise>COMPLETE</promise>",
+      agent: makePhaseAgent("pr-description", reviewAgentModel, reviewServiceTier),
+      promptFile: buildReviewPromptPath(reviewConfig, "pr-review-pr-description-prompt.md"),
+      logging: buildRunLogging("pull-request-description"),
+      promptArgs: {
+        BASE_REF: baseRef,
+        REVIEW_BRANCH: branch,
+        STARTING_BRANCH: startingBranch || "(detached)",
+        STARTING_SHA: startingSha,
+        FINAL_STOP_REASON: finalStopReason,
+        FIXER_COMMITS_JSON: stringify(fixerCommitShas),
+        RUN_LEDGER_PATH: runDir,
+        CYCLE_CONTEXT_JSON: stringify(cyclePromptContexts),
+      },
+    });
+  } finally {
+    await rm(sandboxRunDir, { recursive: true, force: true });
+  }
+
+  await writeFile(path.join(runDir, "pull-request-description.stdout.md"), result.stdout);
+
+  const description = assertValidPullRequestDescriptionOutput(
+    extractTaggedJson<unknown>(result.stdout, "pull_request"),
+  );
+  await writeJson("pull-request-description.json", description);
+
+  return description;
+};
+
+const publishReviewPullRequest = async ({
+  description,
+}: {
+  description: PullRequestDescriptionOutput;
+}) => {
+  const baseBranch = buildPullRequestBaseBranch(baseRef);
+  const bodyPath = path.join(runDir, "pull-request-body.md");
+
+  await writeFile(bodyPath, `${description.body}\n`);
+  await execFile("git", ["push", "-u", "origin", `${branch}:${branch}`]);
+
+  const existingUrl = await execOptionalTrimmed("gh", [
+    "pr",
+    "list",
+    "--head",
+    branch,
+    "--base",
+    baseBranch,
+    "--state",
+    "open",
+    "--limit",
+    "1",
+    "--json",
+    "url",
+    "--jq",
+    ".[0].url // \"\"",
+  ]);
+
+  if (existingUrl) {
+    return {
+      url: existingUrl,
+      baseBranch,
+      headBranch: branch,
+      reusedExisting: true,
+    };
+  }
+
+  const url = await execTrimmed("gh", [
+    "pr",
+    "create",
+    "--base",
+    baseBranch,
+    "--head",
+    branch,
+    "--title",
+    description.title,
+    "--body-file",
+    bodyPath,
+  ]);
+
+  return {
+    url,
+    baseBranch,
+    headBranch: branch,
+    reusedExisting: false,
   };
 };
 
@@ -906,6 +1032,38 @@ try {
         console.log("Re-review is verification blocked. Stopping.");
       }
       break;
+    }
+  }
+
+  const publicationDecision = decidePullRequestPublication({
+    preserveBranch: branchCreated && fixerCommitShas.length > 0,
+    fixerCommitCount: fixerCommitShas.length,
+    finalStopReason: finalStopReason ?? "max_cycles_exhausted",
+  });
+  runRecord.pullRequestPublicationDecision = publicationDecision;
+
+  if (publicationDecision.publish) {
+    if (!sandbox) {
+      throw new Error("Internal error: PR publication requires an active review sandbox.");
+    }
+
+    const pipelineStopReason = finalStopReason ?? "max_cycles_exhausted";
+    console.log("Generating pull request description.");
+
+    try {
+      const description = await generatePullRequestDescription({
+        sandbox,
+        finalStopReason: pipelineStopReason,
+      });
+      console.log("Creating pull request for fixer commits.");
+      const pullRequest = await publishReviewPullRequest({ description });
+      runRecord.pullRequest = pullRequest;
+      console.log(`Pull request: ${pullRequest.url}`);
+    } catch (error) {
+      runRecord.pullRequestError = getExecErrorMessage(error);
+      runRecord.pipelineStopReason = pipelineStopReason;
+      finalStopReason = "verification_blocked";
+      throw error;
     }
   }
 } finally {
