@@ -64,6 +64,11 @@ export type FixerCommit = {
   sha: string;
 };
 
+export type PullRequestDescriptionOutput = {
+  title: string;
+  body: string;
+};
+
 export type PromptFindingSummary = {
   fingerprint: string;
   severity: string;
@@ -105,6 +110,16 @@ export type FinalizationInput = {
 export type FinalizationDecision = {
   deleteBranch: boolean;
   preserveBranch: boolean;
+};
+
+export type PullRequestPublicationInput = {
+  preserveBranch: boolean;
+  fixerCommitCount: number;
+  finalStopReason?: string;
+};
+
+export type PullRequestPublicationDecision = {
+  publish: boolean;
 };
 
 export type CodexEffort = "low" | "medium" | "high" | "xhigh";
@@ -169,6 +184,13 @@ const ALLOWED_REREVIEW_STOP_REASONS = new Set([
   "verification_blocked",
 ]);
 const ALLOWED_FIX_VERIFICATION_RESULTS = new Set(["passed", "failed", "not_run"]);
+const PUBLISHABLE_STOP_REASONS = new Set([
+  "clean",
+  "no_findings",
+  "no_valid_findings",
+  "remaining_findings",
+  "max_cycles_exhausted",
+]);
 export const SANDBOX_REPO_DIR = "/home/agent/workspace";
 export const SANDBOX_WRITABLE_GIT_DIR = `${SANDBOX_REPO_DIR}/.context/review/sandbox-git`;
 export const DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES = [
@@ -1130,5 +1152,57 @@ export const decideReviewFinalization = ({
   return {
     deleteBranch: false,
     preserveBranch: true,
+  };
+};
+
+export const buildPullRequestBaseBranch = (baseRef: string) => {
+  if (baseRef.startsWith("refs/remotes/")) {
+    const [, ...branchParts] = baseRef.slice("refs/remotes/".length).split("/");
+    return branchParts.join("/");
+  }
+
+  if (baseRef.startsWith("refs/heads/")) {
+    return baseRef.slice("refs/heads/".length);
+  }
+
+  if (baseRef.startsWith("origin/")) {
+    return baseRef.slice("origin/".length);
+  }
+
+  return baseRef;
+};
+
+export const decidePullRequestPublication = ({
+  preserveBranch,
+  fixerCommitCount,
+  finalStopReason,
+}: PullRequestPublicationInput): PullRequestPublicationDecision => ({
+  publish:
+    preserveBranch &&
+    fixerCommitCount > 0 &&
+    finalStopReason !== undefined &&
+    PUBLISHABLE_STOP_REASONS.has(finalStopReason),
+});
+
+export const assertValidPullRequestDescriptionOutput = (
+  output: unknown,
+): PullRequestDescriptionOutput => {
+  if (typeof output !== "object" || output === null || Array.isArray(output)) {
+    throw new Error("pull_request output must be an object.");
+  }
+
+  const record = output as Record<string, unknown>;
+
+  if (typeof record.title !== "string" || record.title.trim().length === 0) {
+    throw new Error("pull_request.title must be a non-empty string.");
+  }
+
+  if (typeof record.body !== "string" || record.body.trim().length === 0) {
+    throw new Error("pull_request.body must be a non-empty string.");
+  }
+
+  return {
+    title: record.title.trim(),
+    body: record.body.trim(),
   };
 };

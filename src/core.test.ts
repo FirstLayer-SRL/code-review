@@ -13,14 +13,17 @@ import {
   aggregateRereviews,
   assertValidFixSummaryOutput,
   assertValidFindingsOutput,
+  assertValidPullRequestDescriptionOutput,
   buildCachedPnpmInstallCommand,
   buildCheckedSetupScript,
   buildCyclePromptContext,
   buildCodexPrintCommand,
   buildGitWritableProbeCommand,
+  buildPullRequestBaseBranch,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
   createSidecarBranchName,
+  decidePullRequestPublication,
   decideReviewFinalization,
   DEFAULT_CODEX_SHELL_ENVIRONMENT_EXCLUDES,
   extractMarkdownFindings,
@@ -1233,5 +1236,92 @@ describe("decideReviewFinalization", () => {
       deleteBranch: false,
       preserveBranch: true,
     });
+  });
+});
+
+describe("buildPullRequestBaseBranch", () => {
+  test.each([
+    ["origin/staging", "staging"],
+    ["refs/remotes/origin/release/2026-05", "release/2026-05"],
+    ["refs/heads/main", "main"],
+    ["feature/keep-local-prefix", "feature/keep-local-prefix"],
+  ])("converts %s to GitHub base branch %s", (baseRef, expected) => {
+    expect(buildPullRequestBaseBranch(baseRef)).toBe(expected);
+  });
+});
+
+describe("decidePullRequestPublication", () => {
+  test("publishes preserved fixer commits after a loop opt-out", () => {
+    expect(
+      decidePullRequestPublication({
+        preserveBranch: true,
+        fixerCommitCount: 2,
+        finalStopReason: "no_valid_findings",
+      }),
+    ).toMatchObject({
+      publish: true,
+    });
+  });
+
+  test("publishes preserved fixer commits when cycles end with remaining findings", () => {
+    expect(
+      decidePullRequestPublication({
+        preserveBranch: true,
+        fixerCommitCount: 1,
+        finalStopReason: "remaining_findings",
+      }),
+    ).toMatchObject({
+      publish: true,
+    });
+  });
+
+  test("does not publish when there are no fixer commits or verification is blocked", () => {
+    expect(
+      decidePullRequestPublication({
+        preserveBranch: false,
+        fixerCommitCount: 0,
+        finalStopReason: "no_findings",
+      }),
+    ).toMatchObject({
+      publish: false,
+    });
+    expect(
+      decidePullRequestPublication({
+        preserveBranch: true,
+        fixerCommitCount: 1,
+        finalStopReason: "verification_blocked",
+      }),
+    ).toMatchObject({
+      publish: false,
+    });
+  });
+});
+
+describe("assertValidPullRequestDescriptionOutput", () => {
+  test("accepts a concrete PR title and body", () => {
+    expect(
+      assertValidPullRequestDescriptionOutput({
+        title: "Fix review findings",
+        body: "Summarizes the changes and verification.",
+      }),
+    ).toEqual({
+      title: "Fix review findings",
+      body: "Summarizes the changes and verification.",
+    });
+  });
+
+  test("rejects missing or empty PR description fields", () => {
+    expect(() =>
+      assertValidPullRequestDescriptionOutput({
+        title: "",
+        body: "Body",
+      }),
+    ).toThrow("pull_request.title must be a non-empty string.");
+    expect(() =>
+      assertValidPullRequestDescriptionOutput({
+        title: "Title",
+        body: "",
+      }),
+    ).toThrow("pull_request.body must be a non-empty string.");
   });
 });

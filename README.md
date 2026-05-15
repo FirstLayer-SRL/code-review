@@ -44,6 +44,13 @@ Run a review against the base branch:
 pnpm review --base origin/main
 ```
 
+If the fixer commits changes and the automated loop exits cleanly, with no
+valid findings, with no new findings, or after exhausting cycles with remaining
+findings, `review run` pushes `review/run/<run-id>` and creates a GitHub PR back
+to the configured base branch. For example, `--base origin/staging` creates the
+PR against `staging`. A final read-only agent writes the PR title/body from the
+run ledger and git history; it does not merge the PR.
+
 Cleanup stays available through the generated script:
 
 ```bash
