@@ -1,103 +1,110 @@
 # Review
 
-Code review, but with a bigger engine.
+> AI code review that actually closes the loop. 🛠️
 
-`@ppucc/review` is a tiny CLI that turns an AI code review workflow into a
-repeatable developer command. It builds an isolated Docker runner, reviews your
-branch against a base ref, lets the fixer work through validated findings, and
-can open a PR with a clean title and body when the loop is done.
+[![npm](https://img.shields.io/npm/v/%40ppucc%2Freview?color=cb3837)](https://www.npmjs.com/package/@ppucc/review)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111827.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D22-22c55e.svg)](package.json)
 
-It is built for teams that like sharp tools: one command to install, one command
-to initialize, one command to run the review. If your taste leans toward
-OpenClaw/HermesAgent-style workflows where the CLI does the heavy lifting and
-stays out of your way, this should feel immediately familiar.
+`@ppucc/review` is a developer-first CLI for running serious AI review passes on
+your branch: isolated sandbox, structured findings, verified fixes, re-review,
+and a PR when the loop is done.
 
-## Why It Exists
+No copied prompt jungle. No half-baked "AI said maybe" comments. No yak-shaving
+ritual before every review.
 
-Most review automation is either too shallow to trust or too custom to reuse.
-Review takes the useful middle path:
+Just:
 
-- It runs in a disposable Docker workspace, not on your laptop's live checkout.
-- It supports both Codex and Claude Code as review runners.
-- It keeps prompts, Dockerfile, and review defaults inside the npm package.
-- It writes only the small project config and package scripts you actually need.
-- It tracks review cycles, fixes, rereviews, verification, and PR copy as one
-  coherent run.
+```bash
+pnpm add -D @ppucc/review
+pnpm exec review init
+pnpm review:build
+pnpm review --base origin/main
+```
 
-The point is not "AI said some stuff". The point is a review loop you can run
-again tomorrow and expect it to behave like a tool.
+That is the pitch. Four commands, one review pipeline. 🚀
 
-## Quick Start
+## Why Developers Like It
 
-Install it in the repo you want to review:
+Most AI review tools stop at "here are some thoughts".
+
+`review` keeps going:
+
+- 🔍 **Finds** real issues across security, correctness, tests, and architecture.
+- ✅ **Verifies** findings before treating them as work.
+- 🧰 **Fixes** validated issues in an isolated branch.
+- 🔁 **Re-reviews** the result for regressions and missed fixes.
+- 📝 **Opens a PR** with a title/body generated from the actual run history.
+
+It feels less like a chatbot and more like a tiny review shop living in your
+terminal.
+
+## The 30-Second Setup
+
+Install:
 
 ```bash
 pnpm add -D @ppucc/review
 ```
 
-Initialize the project:
+Initialize:
 
 ```bash
 pnpm exec review init
 ```
 
-Build the review runner:
+Build the local runner:
 
 ```bash
 pnpm review:build
 ```
 
-Run the review:
+Run it:
 
 ```bash
 pnpm review --base origin/main
 ```
 
-That is the happy path. No prompt folder copied into your repo. No mystery
-scripts to babysit. No ceremony.
-
-## What `init` Adds
-
-`review init` detects your package manager, asks for the default runner, and
-writes the local pieces that make the workflow easy to reuse:
-
-```json
-{
-  "review": "review run",
-  "review:build": "review build-image",
-  "review:clean": "review cleanup"
-}
-```
-
-It also creates `review.config.mjs` and updates local ignore rules for review
-artifacts. The reusable runtime pieces stay in `node_modules/@ppucc/review`,
-where they belong.
-
-Prefer non-interactive setup?
+Need a quick health check?
 
 ```bash
-pnpm exec review init --no-wizard --base origin/main --runner codex
+pnpm exec review doctor
 ```
 
-## npm And Bun
-
-Same idea, different package manager:
+## What It Feels Like
 
 ```bash
-npm install -D @ppucc/review
-npm exec -- review init
-npm run review:build
-npm run review -- --base origin/main
+$ pnpm review --base origin/main
+
+review  → starts an isolated Docker runner
+review  → inspects your branch diff
+review  → validates findings
+review  → fixes what is actually valid
+review  → re-reviews the result
+review  → pushes review/run/<run-id>
+review  → opens a GitHub PR
 ```
 
-```bash
-bun add -d @ppucc/review
-bunx review init
-bun run review:build
-bun run review --base origin/main
+Tiny command. Big loop.
+
+## The Loop
+
+```mermaid
+flowchart LR
+  A[Branch diff] --> B[Reviewer profiles]
+  B --> C[Verifier]
+  C --> D[Fixer]
+  D --> E[Re-review]
+  E --> F{Clean?}
+  F -->|yes| G[PR]
+  F -->|not yet| B
 ```
 
-## Runner Choice
+Under the hood, `review run` creates a run ledger under
+`.context/review-runs/<run-id>/`, runs the work in Docker, and keeps generated
+runtime artifacts out of your repository.
+
+## Bring Your Runner
 
 Use Codex:
 
@@ -113,38 +120,73 @@ pnpm exec review init --runner claude-code
 pnpm review --base origin/main
 ```
 
-Override it for one run:
+Override the runner for one pass:
 
 ```bash
 pnpm review --base origin/main --runner claude-code
 ```
 
-Need a faster Codex pass?
+Run Codex in fast mode:
 
 ```bash
 pnpm review --base origin/main --fast
 ```
 
-## The Review Loop
+## Package Manager Friendly
 
-When you run `review`, the CLI:
+pnpm is the happy path:
 
-1. Creates a run id and local run ledger under `.context/review-runs`.
-2. Starts an isolated Docker sandbox.
-3. Reviews the diff against your base ref.
-4. Validates findings before treating them as real work.
-5. Lets the fixer commit changes in a side branch when fixes are needed.
-6. Rereviews and verifies the result for multiple cycles.
-7. Pushes `review/run/<run-id>` and creates a GitHub PR when publication is
-   appropriate.
+```bash
+pnpm add -D @ppucc/review
+pnpm exec review init
+pnpm review:build
+pnpm review --base origin/main
+```
 
-If there are no valid findings, no new findings, or the configured cycle budget
-is exhausted, the run exits cleanly with the ledger intact. If a PR is created,
-the title and body come from the run history and git history, not from vibes.
+npm works too:
+
+```bash
+npm install -D @ppucc/review
+npm exec -- review init
+npm run review:build
+npm run review -- --base origin/main
+```
+
+Bun also gets a seat:
+
+```bash
+bun add -d @ppucc/review
+bunx review init
+bun run review:build
+bun run review --base origin/main
+```
+
+## What `init` Adds
+
+`review init` detects your package manager, asks for the default runner, writes
+`review.config.mjs`, and adds the scripts you actually want:
+
+```json
+{
+  "review": "review run",
+  "review:build": "review build-image",
+  "review:clean": "review cleanup"
+}
+```
+
+Prompts, review standards, and the Dockerfile stay inside the installed npm
+package. Your repo gets the small control surface, not a pile of generated
+runtime files.
+
+Prefer setup without prompts?
+
+```bash
+pnpm exec review init --no-wizard --base origin/main --runner codex
+```
 
 ## Configuration
 
-`review init` writes a small `review.config.mjs`. You can keep it boring:
+Start tiny:
 
 ```js
 export default {
@@ -153,7 +195,7 @@ export default {
 };
 ```
 
-Or tune the workflow:
+Tune when you need to:
 
 ```js
 export default {
@@ -173,8 +215,9 @@ export default {
 };
 ```
 
-By default, prompt files and the Dockerfile resolve from the installed npm
-package. Override them only when your team really wants to fork the behavior.
+By default, packaged prompts and Docker assets resolve from
+`node_modules/@ppucc/review`. Override them only when your team wants to fork the
+review behavior.
 
 ## Useful Commands
 
@@ -189,8 +232,7 @@ pnpm review:clean --prune-ledgers
 
 ## What Ships To npm
 
-The npm package intentionally includes the CLI build, templates, README, and MIT
-license:
+The package includes the things consumers need and skips the repo noise:
 
 ```json
 {
@@ -198,23 +240,16 @@ license:
 }
 ```
 
-That means a consumer project gets everything needed to run the CLI, including
-the packaged prompts and Dockerfile, without copying runtime folders into the
-project.
+That means the CLI, prompts, review standards, Dockerfile, README, and MIT
+license are all present in the published package.
 
 ## Requirements
 
-- Node.js 22 or newer.
-- Docker.
-- Git.
-- A working Codex or Claude Code auth setup, depending on the selected runner.
-- GitHub CLI authentication if you want automatic PR creation.
-
-Run the built-in doctor when something feels off:
-
-```bash
-pnpm exec review doctor
-```
+- Node.js 22+
+- Docker
+- Git
+- Codex or Claude Code auth, depending on your selected runner
+- GitHub CLI auth if you want automatic PR creation
 
 ## Development
 
@@ -228,6 +263,11 @@ pnpm dev -- build-image --dry-run
 pnpm dev -- run --base origin/main
 ```
 
+## Docs
+
+- [Review automation](docs/review-automation.md)
+- [Review standards](templates/REVIEW_STANDARDS.md)
+
 ## License
 
-MIT.
+MIT — see [LICENSE](LICENSE).
