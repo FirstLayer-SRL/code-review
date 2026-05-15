@@ -70,7 +70,8 @@ Commit contract:
 - Run `git status --short` after editing.
 - If there are changes for fixed findings, run `git add -A` and `git commit -m "fix: address review findings"`.
 - Do not list a fingerprint in `fixedFingerprints` unless the corresponding fix is present in a successful commit on this branch.
-- If `git commit` fails, fix the Git/sandbox problem and retry before final output. Do not finish with uncommitted fixes.
+- Use the repository's configured `.git` entry as-is. Do not copy, replace, or redirect `.git`, `GIT_DIR`, `GIT_WORK_TREE`, or git worktree metadata.
+- If `git add` or `git commit` fails because Git metadata is not writable, do not work around it with an alternate git directory. Report the affected fingerprints as skipped with that Git/sandbox failure reason.
 
 The full patch is intentionally not embedded in this prompt. Inspect targeted diffs with commands like:
 

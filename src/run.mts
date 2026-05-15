@@ -18,6 +18,7 @@ import {
   buildCheckedSetupScript,
   buildCyclePromptContext,
   buildCodexPrintCommand,
+  buildGitWritableProbeCommand,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
   createSidecarBranchName,
@@ -220,8 +221,7 @@ const sandboxSetupCommands = [
   },
   {
     name: "sandbox-setup-git-writable",
-    command:
-      'probe_ref="refs/review-sandbox-write-probe/{{SANDBOX_BRANCH_SLUG}}"; git update-ref "$probe_ref" HEAD; git update-ref -d "$probe_ref"',
+    command: buildGitWritableProbeCommand({ branchSlug: "{{SANDBOX_BRANCH_SLUG}}" }),
   },
   {
     name: "sandbox-setup-install",

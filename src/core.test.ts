@@ -17,6 +17,7 @@ import {
   buildCheckedSetupScript,
   buildCyclePromptContext,
   buildCodexPrintCommand,
+  buildGitWritableProbeCommand,
   buildWritableGitMountPlan,
   createReviewWorktreeName,
   createSidecarBranchName,
@@ -971,6 +972,67 @@ describe("buildCheckedSetupScript", () => {
   test("emits the completion signal after a successful setup command", async () => {
     await expect(execFile("sh", ["-lc", buildCheckedSetupScript("true")])).resolves.toMatchObject({
       stdout: "<promise>COMPLETE</promise>\n",
+    });
+  });
+});
+
+const createProbeTestRepo = async () => {
+  const repo = await mkdtemp(path.join(tmpdir(), "review-git-probe-"));
+  await execFile("git", ["init"], { cwd: repo });
+  await writeFile(path.join(repo, "README.md"), "probe repo\n");
+  await execFile("git", ["add", "README.md"], { cwd: repo });
+  await execFile(
+    "git",
+    ["-c", "user.name=Review Test", "-c", "user.email=review@example.com", "commit", "-m", "init"],
+    { cwd: repo },
+  );
+
+  return repo;
+};
+
+describe("buildGitWritableProbeCommand", () => {
+  test("checks both index and ref writeability", async () => {
+    const command = buildGitWritableProbeCommand({ branchSlug: "review-run-test" });
+
+    expect(command).toContain('git add -f -- "$probe_path"');
+    expect(command).toContain('git reset -q -- "$probe_path"');
+    expect(command).toContain('git update-ref "$probe_ref" HEAD');
+    expect(command).toContain('git update-ref -d "$probe_ref"');
+    await expect(execFile("sh", ["-n", "-c", command])).resolves.toMatchObject({});
+  });
+
+  test("leaves no staged file, worktree file, or probe ref after success", async () => {
+    const repo = await createProbeTestRepo();
+    const command = buildGitWritableProbeCommand({ branchSlug: "review-run-clean" });
+
+    await expect(
+      execFile("sh", ["-lc", buildCheckedSetupScript(command)], { cwd: repo }),
+    ).resolves.toMatchObject({
+      stdout: "<promise>COMPLETE</promise>\n",
+    });
+
+    await expect(execFile("git", ["status", "--short"], { cwd: repo })).resolves.toMatchObject({
+      stdout: "",
+    });
+    await expect(
+      execFile("git", ["show-ref", "--verify", "--quiet", "refs/review-sandbox-write-probe/review-run-clean"], {
+        cwd: repo,
+      }),
+    ).rejects.toMatchObject({
+      code: 1,
+    });
+  });
+
+  test("fails before the completion signal when the git index cannot be locked", async () => {
+    const repo = await createProbeTestRepo();
+    await execFile("mkdir", [path.join(repo, ".git", "index.lock")]);
+
+    await expect(
+      execFile("sh", ["-lc", buildCheckedSetupScript(buildGitWritableProbeCommand({ branchSlug: "locked-index" }))], {
+        cwd: repo,
+      }),
+    ).rejects.toMatchObject({
+      stdout: "",
     });
   });
 });

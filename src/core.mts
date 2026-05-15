@@ -255,6 +255,30 @@ export const buildWritableGitMountPlan = ({
 export const buildCheckedSetupScript = (command: string) =>
   `set -e\n${command}\nprintf '<promise>COMPLETE</promise>\\n'`;
 
+export const buildGitWritableProbeCommand = ({ branchSlug }: { branchSlug: string }) => {
+  const probePath = shellEscape(`.context/review/git-write-probe-${branchSlug}`);
+  const probeRef = shellEscape(`refs/review-sandbox-write-probe/${branchSlug}`);
+
+  return [
+    `probe_path=${probePath}`,
+    `probe_ref=${probeRef}`,
+    "cleanup_git_writable_probe() {",
+    "  git reset -q -- \"$probe_path\" >/dev/null 2>&1 || true",
+    "  rm -f \"$probe_path\"",
+    "  git update-ref -d \"$probe_ref\" >/dev/null 2>&1 || true",
+    "}",
+    "trap cleanup_git_writable_probe EXIT HUP INT TERM",
+    "mkdir -p \"$(dirname \"$probe_path\")\"",
+    "printf 'review sandbox git writable probe\\n' > \"$probe_path\"",
+    "git add -f -- \"$probe_path\"",
+    "git reset -q -- \"$probe_path\"",
+    "rm -f \"$probe_path\"",
+    "git update-ref \"$probe_ref\" HEAD",
+    "git update-ref -d \"$probe_ref\"",
+    "trap - EXIT HUP INT TERM",
+  ].join("\n");
+};
+
 export const buildCachedPnpmInstallCommand = ({
   storePath,
 }: {
