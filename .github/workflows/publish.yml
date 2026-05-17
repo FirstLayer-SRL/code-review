@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'docs/**'
+      - '.gitignore'
+      - '.gitkeep'
 
 permissions:
   contents: read
@@ -14,7 +18,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      publishable: ${{ steps.filter.outputs.publishable }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Detect publishable changes
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            publishable:
+              - 'src/**'
+              - 'templates/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig.json'
+              - 'README.md'
+              - 'LICENSE'
+              - '.github/workflows/publish.yml'
+
   publish:
+    needs: changes
+    if: needs.changes.outputs.publishable == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
