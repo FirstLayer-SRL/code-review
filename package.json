@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/FirstLayer-SRL/code-review.git"
+    "url": "git+https://github.com/puccez/code-review.git"
   },
   "bin": {
     "review": "dist/cli.mjs"
