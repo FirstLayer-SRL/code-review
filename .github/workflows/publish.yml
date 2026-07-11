@@ -4,17 +4,51 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'docs/**'
+      - '.gitignore'
+      - '.gitkeep'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '.gitignore'
+      - '.gitkeep'
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: npm-publish
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      publishable: ${{ steps.filter.outputs.publishable }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Detect publishable changes
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            publishable:
+              - 'src/**'
+              - 'templates/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig.json'
+              - 'README.md'
+              - 'LICENSE'
+              - '.github/workflows/publish.yml'
+
   publish:
+    needs: changes
+    if: needs.changes.outputs.publishable == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
@@ -43,6 +77,7 @@ jobs:
         run: pnpm run typecheck
 
       - name: Set next npm version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           PACKAGE_NAME="$(node -p "require('./package.json').name")"
           CURRENT_VERSION="$(node -p "require('./package.json').version")"
@@ -84,4 +119,5 @@ jobs:
         run: pnpm run build
 
       - name: Publish to npm
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: npm publish
